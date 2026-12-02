@@ -48,7 +48,11 @@
 
 * { box-sizing: border-box; }
 
-html { background-color: var(--canvas); scroll-behavior: smooth; scroll-padding-top: 84px; }
+html {
+  background-color: var(--canvas); scroll-behavior: smooth; scroll-padding-top: 84px;
+  font-family: 'Orkney', -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  font-synthesis: none;
+}
 
 body {
   margin: 0;
@@ -56,15 +60,15 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
+  overflow-x: clip;
   color: var(--text);
-  font-family: 'Orkney', -apple-system, 'Helvetica Neue', Arial, sans-serif;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
 a { color: var(--accent); }
-button { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; }
+button { color: inherit; }
 :focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; }
 
 /* The backdrop behind every page, fixed to the screen: a hint of navy along the top edge fading into near-black,
@@ -189,8 +193,8 @@ button { font: inherit; color: inherit; }
 
 /* ---- 3D devices: a canvas over the flat screen; once the device draws its first picture the flat one steps back ---- */
 .device { position: relative; width: 100%; height: 100%; }
-.device canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.8s ease; touch-action: pan-y; }
-.device.is-3d canvas { opacity: 1; }
+.device > canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.8s ease; touch-action: pan-y; }
+.device.is-3d > canvas { opacity: 1; }
 .device canvas.is-dragging { cursor: grabbing; }
 [data-device="tour"] canvas, [data-device="duo"] canvas { cursor: grab; }
 .flat-phone {
@@ -199,6 +203,9 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); transition: opacity 0.8s ease;
 }
 .flat-phone img { display: block; width: 100%; height: 100%; border-radius: 11% / 5.2%; object-fit: cover; }
+.flat-phone.has-live-screen { display: grid; }
+.flat-phone.has-live-screen > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.flat-phone > .screen-media { width: 100%; height: 100%; border-radius: 11% / 5.2%; object-fit: cover; pointer-events: none; }
 /* With the page's script running, the flat screen waits hidden and shows only where the 3D device cannot draw
    (site.js useFlatScreen): shown together, two phones of different sizes and turns overlap. */
 .js .device .flat-phone, .device.is-3d .flat-phone { opacity: 0; }
@@ -207,6 +214,11 @@ button { font: inherit; color: inherit; }
 .device-duo .flat-phone img { border-radius: 4.6%; }
 .device-duo.is-flat .flat-phone { overflow: hidden; }
 .device-duo.is-flat .flat-phone.is-cover { width: auto; height: 86%; aspect-ratio: 1398 / 2034; }
+.device-duo.is-flat .flat-phone.is-cooking { width: auto; height: 94%; aspect-ratio: 2007 / 2853; }
+.device-duo .is-cooking .duo-flat-screen > img {
+  position: absolute; left: 50%; top: 50%; width: 142.15%; height: auto; max-width: none;
+  border-radius: 0; transform: translate(-50%, -50%) rotate(90deg);
+}
 .duo-flat-screen { display: block; position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 4.6%; }
 .duo-flat-glass {
   position: absolute; inset: 0 50% 0 0; overflow: hidden; pointer-events: none; opacity: 0;
@@ -218,56 +230,55 @@ button { font: inherit; color: inherit; }
   background: linear-gradient(155deg, rgba(41, 54, 71, .58), rgba(70, 89, 109, .32) 47%, rgba(36, 27, 25, .48));
 }
 
-/* ---- The opening: pinned for its first stretch of scrolling (site.js sets --hero-progress, 0 to 1) ---- */
-.home > .hero { max-width: none; height: 160vh; height: 160svh; padding: 0; }
-.hero-pin { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
-.device-hero { position: absolute; inset: 0; }
-.device-hero canvas { cursor: grab; transition-duration: .18s; }
-.device-hero .flat-phone {
-  top: var(--opening-centre, 72%); height: var(--opening-height, 48%);
-  transform: translate(-50%, -50%) perspective(1100px) rotateY(-15deg) rotateZ(-3deg);
+/* ---- Opening ---- */
+.home > .hero { max-width: none; padding: 0; }
+.hero-layout {
+  max-width: 1220px; margin: auto; min-height: 90svh; padding: clamp(48px, 7svh, 92px) clamp(24px, 5vw, 80px);
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: center; gap: clamp(18px, 4vw, 64px);
 }
-.hero-copy {
-  position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding: max(clamp(14px, 2.7svh, 30px), env(safe-area-inset-top)) 20px 0; text-align: center;
-  opacity: calc(1 - var(--hero-progress, 0) * 1.8); transform: translateY(calc(var(--hero-progress, 0) * -70px)); pointer-events: none;
-}
-.hero-copy a, .hero-copy button { pointer-events: auto; }
-.mark { width: clamp(42px, 6.1svh, 65px); margin-bottom: 5px; }
+.hero-copy { display: flex; flex-direction: column; align-items: flex-start; }
+.mark { width: 60px; margin-bottom: 8px; }
 .mark .cart { width: 100%; }
-.hero .wordmark { width: clamp(142px, 21svh, 205px); animation: wordmark-in .6s var(--ease-out) var(--intro) both; }
-@keyframes wordmark-in { from { opacity: 0; transform: translateY(14px) scale(0.8); } }
-.hero h1 { margin: 13px 0 0; font-size: clamp(34px, min(5.6vw, 7.3svh), 79px); font-weight: 700; line-height: 1.02; letter-spacing: -0.02em; }
+.hero .wordmark { width: 166px; }
+.hero h1 { margin: 26px 0 0; font-size: clamp(32px, 4.05vw, 57px); font-weight: 700; line-height: 1.06; letter-spacing: -.035em; }
 .hero h1 .line { display: block; }
-.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: clamp(12px, 1.8svh, 22px); }
-.hero-actions .button { min-height: 45px; }
-.turn-iphone {
-  position: absolute; z-index: 3; left: 50%; bottom: max(7px, env(safe-area-inset-bottom)); transform: translateX(-50%);
-  display: none; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 14px;
-  border: 0; background: transparent; color: var(--quiet); font: 500 13px/1 'Orkney', sans-serif; cursor: pointer;
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.hero-actions .button { min-height: 48px; padding-inline: 21px; font-size: 16px; }
+.hero-product, .duo-product { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.hero-product { container-type: inline-size; }
+.device-hero { height: clamp(430px, 73svh, 690px); }
+.device-hero canvas { cursor: grab; transition-duration: .18s; }
+.device-hero .flat-phone { height: 98%; max-height: 162cqw; box-sizing: border-box; padding: clamp(3px, 1.4cqw, 7px); aspect-ratio: .472; }
+.js .device-hero:not(.is-3d) .flat-phone, .js .device-duo:not(.is-3d) .flat-phone { opacity: 1; }
+.demo-next, .demo-clock, .turn-iphone, .replay-duo {
+  align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 16px;
+  border: 1px solid var(--hairline-strong); border-radius: 999px; background: #222329;
+  color: var(--quiet); font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer;
 }
-.device-hero.is-3d ~ .turn-iphone:not([hidden]) { display: inline-flex; }
-.turn-iphone span:first-child { color: var(--accent-light); font: 20px/1 system-ui, sans-serif; }
-.turn-iphone:hover { color: var(--text); }
-.turn-iphone:focus-visible { border-radius: 999px; }
-@media (max-width: 600px) {
-  .hero h1 { font-size: clamp(29px, 7.9vw, 42px); }
-  .hero .mark { width: clamp(33px, 5.5svh, 47px); }
-  .hero .wordmark { width: clamp(128px, 18.6svh, 164px); }
-  .hero-actions { margin-top: 12px; }
-  .hero-actions .button.primary { min-width: 0; padding-inline: 24px; }
+.demo-controls { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 12px 0; }
+.demo-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.demo-actions:has(.demo-next[hidden]) { display: none; }
+.demo-clock:not([hidden]) { display: inline-flex; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+.turn-iphone { display: none; }
+.js .demo-controls { min-height: 44px; }
+@container (max-width: 410px) {
+  .js .demo-controls { display: grid; justify-items: center; min-height: 96px; }
 }
-@media (max-width: 480px) {
-  .hero-actions .button.quiet { display: none; }
+.demo-next span:last-child { color: var(--accent-light); }
+.tour-product { display: grid; justify-items: center; min-width: 0; gap: 8px; }
+.device-hero.is-3d + .demo-controls .turn-iphone:not([hidden]), .demo-next:not([hidden]), .replay-duo:not([hidden]) { display: inline-flex; }
+.demo-next:hover, .turn-iphone:hover, .replay-duo:hover { color: var(--text); background: #303137; }
+@media (max-width: 760px) {
+  .hero-layout { display: flex; flex-direction: column; gap: 30px; min-height: 0; padding: max(40px, env(safe-area-inset-top)) 0 0; }
+  .hero-copy { align-items: center; text-align: center; padding-inline: 12px; }
+  .hero .mark { width: 52px; }
+  .hero .wordmark { width: 146px; }
+  .hero h1 { margin-top: 14px; font-size: clamp(27px, 8vw, 40px); letter-spacing: -.02em; }
+  .hero-actions { justify-content: center; margin-top: 18px; }
+  .hero-actions .button { min-height: 46px; padding-inline: clamp(12px, 4.2vw, 18px); font-size: 15px; }
+  .hero-product { width: min(100%, 440px); }
+  .device-hero { height: min(165vw, 725px); }
 }
-@media (max-height: 470px) and (min-aspect-ratio: 1/1) {
-  .hero-copy { padding-top: max(8px, env(safe-area-inset-top)); }
-  .hero .mark { display: none; }
-  .hero .wordmark { width: 110px; }
-  .hero h1 { margin-top: 6px; font-size: 26px; }
-  .hero-actions { margin-top: 8px; }
-  .hero-actions .button { min-height: 36px; }
-}
-
 /* A play triangle, drawn in the background, for "Watch the film" and the film cards. */
 .button.play::before { content: ''; width: 12px; height: 14px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 
@@ -391,7 +402,7 @@ button { font: inherit; color: inherit; }
 .explorer-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 5px; border-radius: 18px; background: #141417; border: 1px solid var(--hairline); }
 .explorer-tab {
   position: relative; padding: 11px 12px; border: 0; border-radius: 13px; background: transparent; color: var(--muted);
-  font-size: 15px; font-weight: 700; cursor: pointer; transition: color 0.2s, background-color 0.2s;
+  font-size: 15px; font-weight: 500; cursor: pointer; transition: color 0.2s, background-color 0.2s;
 }
 .explorer-tab:hover { color: var(--quiet); }
 .explorer-tab[aria-selected="true"] { color: var(--text); background: var(--tile-raised); }
@@ -424,7 +435,9 @@ button { font: inherit; color: inherit; }
 .explorer-row.is-playing .row-progress i { animation: row-progress var(--stop-ms, 6s) linear both; }
 @keyframes row-progress { to { transform: scaleX(1); } }
 .explorer-duo .row-progress { display: none; }
-.device-tour { height: min(82vh, 820px); min-height: 540px; }
+.home > .tour { padding-top: var(--section-space); scroll-margin-top: calc(8px - var(--section-space)); }
+.tour .section-head { margin-bottom: clamp(28px, 3vw, 42px); }
+.device-tour { height: clamp(400px, calc(100svh - 340px), 680px); }
 
 /* The iPhone Duo's slider, in the open row. Its thumb is an orange pill with the open-and-close chevrons. */
 .fold { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 14px; }
@@ -442,7 +455,15 @@ button { font: inherit; color: inherit; }
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 40'%3E%3Cpath d='M31 14l-6 6 6 6M41 14l6 6-6 6' fill='none' stroke='%231F0D04' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 72px 40px no-repeat, linear-gradient(180deg, var(--accent-light), var(--accent));
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
 }
-.device-duo { height: min(70vh, 680px); min-height: 420px; }
+#duo { padding-top: clamp(64px, 7vw, 100px); }
+/* A direct link to Duo can arrive before the module or WebGL is ready. */
+.js .duo-section > .reveal { opacity: 1; transform: none; }
+.duo-section .section-head { margin-bottom: clamp(28px, 3vw, 42px); }
+.device-duo { height: auto; aspect-ratio: 1.39; }
+.device-duo .flat-phone { width: 96%; }
+.replay-duo { margin-top: 16px; }
+.explorer-duo .row-head { min-height: 54px; }
+.explorer-duo .fold { margin-top: 12px; gap: 3px; }
 
 /* On a phone an explorer stands up: the tabs, the device, then the rows, tight enough that the tabs, the device and
    the open row fit on one screen, so the screen that changes stays in sight. */
@@ -450,8 +471,15 @@ button { font: inherit; color: inherit; }
   .explorer { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .explorer-panel { display: contents; }
   .explorer-tabs { order: -1; }
-  .device-tour { height: 44vh; min-height: 330px; }
-  .device-duo { height: 34vh; min-height: 250px; }
+  .home > .tour { --section-space: 56px; }
+  .device-tour { height: clamp(390px, 56svh, 550px); }
+  #duo { padding: 56px 16px 0; }
+  .duo-section .section-head h2 { font-size: 34px; }
+  .duo-section .subline { max-width: 340px; margin-top: 14px; }
+  .explorer-duo { max-width: 540px; margin-inline: auto; gap: 20px; }
+  .explorer-duo .row-head { gap: 10px; padding: 14px 4px; }
+  .explorer-duo .row-body { padding-left: 40px; }
+  .explorer-duo .row-title { font-size: 19px; }
   .row-head { padding: 12px 2px; }
   .row-title { font-size: 17px; }
   .row-body { padding: 0 2px 14px 42px; }
@@ -459,50 +487,33 @@ button { font: inherit; color: inherit; }
   .row-progress { margin-top: 12px; }
 }
 
-/* ---- Apple Watch: a watch drawn in CSS round its real screens, labelled as the promo images label, leaning toward the pointer ---- */
-.watch-stage { display: grid; place-items: center; padding: 70px 0 40px; }
-.watch {
-  --lean-x: 0; --lean-y: 0;
-  position: relative; width: clamp(240px, 26vw, 300px);
-  transform: perspective(1000px) rotateY(calc(var(--lean-x) * 18deg)) rotateX(calc(var(--lean-y) * -12deg));
-  transition: transform 0.5s var(--ease-out);
+/* A stationary three-quarter Ultra. The watchOS screen and hardware share one coordinate system. */
+.home > .watch-section { max-width: 1360px; padding-bottom: clamp(32px, 9svh, 95px); scroll-margin-top: calc(8px - var(--section-space)); }
+.watch-layout {
+  position: sticky; top: 78px; display: grid; grid-template-columns: 45% 55%; align-items: stretch;
+  height: clamp(450px, 44vw, 620px); overflow: clip; isolation: isolate;
 }
-/* The case, its bands and buttons share one box (.watch-body), so they stay together wherever the labels go. */
-.watch-body { position: relative; }
-/* The band, in graphite, fading into the page. */
-.band { position: absolute; left: 16%; right: 16%; height: 120px; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0) 0 6px, rgba(255, 255, 255, 0.04) 6px 7px), linear-gradient(90deg, #1c1c20, #2c2c31 50%, #1c1c20); }
-.band.top { bottom: 94%; border-radius: 22px 22px 0 0; -webkit-mask: linear-gradient(0deg, #000 30%, rgba(0, 0, 0, 0)); mask: linear-gradient(0deg, #000 30%, rgba(0, 0, 0, 0)); }
-.band.bottom { top: 94%; border-radius: 0 0 22px 22px; -webkit-mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0)); mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0)); }
-.watch-case {
-  position: relative; z-index: 1; padding: 8%; border-radius: 30% / 26%;
-  background: linear-gradient(145deg, #a6a6ad, #4a4a51 30%, #2a2a2f 62%, #85858c);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18), 0 40px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.6);
+.watch-info { align-self: center; padding: 24px 0 24px clamp(36px, 5.2vw, 76px); }
+.watch-info .section-head { text-align: left; margin: 0; }
+.watch-info .section-head h2 span { display: block; }
+.watch-info .subline { margin-inline: 0; max-width: 32ch; }
+.watch-stage { position: relative; min-width: 0; overflow: clip; }
+.watch { position: absolute; left: 50%; top: 50%; height: 114%; aspect-ratio: 1122 / 1402; transform: translate(-50%, -50%); isolation: isolate; }
+.watch-hardware { display: block; width: 100%; height: auto; }
+.watch-screen { position: absolute; overflow: hidden; background: #000; left: 15.06%; top: 19.69%; width: 50.89%; height: 59.56%; border-radius: 29% / 24%; }
+.watch-screen img { display: block; width: 100%; height: 100%; }
+@media (max-width: 760px) {
+  .home > .watch-section { padding-inline: 12px; }
+  .watch-layout { top: 68px; display: flex; flex-direction: column; height: auto; }
+  .watch-info { flex: none; align-self: stretch; text-align: center; padding: 24px 18px 20px; }
+  .watch-info .section-head { text-align: center; }
+  .watch-info .section-head h2 span { display: inline-block; }
+  .watch-info .subline { margin-inline: auto; }
+  .watch-stage { width: 100%; height: clamp(332px, 105vw, 475px); }
 }
-.watch-screen { overflow: hidden; border-radius: 22% / 19%; background: #000; aspect-ratio: 416 / 496; }
-.watch-screen img { display: block; width: 100%; height: 100%; transition: opacity 0.18s ease; }
-.watch-screen img.is-dim { opacity: 0; }
-.crown { position: absolute; z-index: 0; right: -6%; top: 26%; width: 9%; height: 17%; border-radius: 6px; background: linear-gradient(90deg, #5a5a61, #b5b5bc 50%, #5a5a61); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.3); }
-.action-button { position: absolute; z-index: 0; left: -4%; top: 30%; width: 6%; height: 24%; border-radius: 5px; background: linear-gradient(90deg, #A8380F, var(--accent)); }
-/* A label: a dark tag with one orange dot, a fine white line to a white point on the screen (promo-images/explain.css). */
-.callouts { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.callout {
-  --reach: clamp(70px, 9vw, 130px);
-  position: absolute; top: var(--y); white-space: nowrap; display: inline-flex; align-items: center; gap: 9px;
-  padding: 8px 14px; border-radius: 12px; background: #141417; border: 1px solid var(--hairline-strong);
-  color: var(--text); font-size: 15px; font-weight: 500; transform: translateY(-50%);
-}
-.callout::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.callout::after { content: ''; position: absolute; top: 50%; height: 1px; background: rgba(255, 255, 255, 0.75); }
-.callout.right { left: calc(var(--x) + var(--reach)); }
-.callout.right::after { right: 100%; width: calc(var(--reach) + 1px); background: linear-gradient(90deg, #fff 0 5px, rgba(255, 255, 255, 0.75) 5px); }
-.callout.left { right: calc(100% - var(--x) + var(--reach)); }
-.callout.left::after { left: 100%; width: calc(var(--reach) + 1px); background: linear-gradient(270deg, #fff 0 5px, rgba(255, 255, 255, 0.75) 5px); }
-/* On a phone there is no room beside the watch: the labels line up as tags under it, without their lines. */
-@media (max-width: 860px) {
-  .watch-stage { padding: 60px 0 0; }
-  .callouts { position: relative; inset: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 92vw; margin: 150px 0 0 50%; transform: translateX(-50%); }
-  .callout { position: static; transform: none; font-size: 14px; padding: 7px 12px; }
-  .callout::after { display: none; }
+@media (max-width: 760px) and (min-height: 600px) {
+  .watch-layout { max-height: calc(100svh - 102px); }
+  .watch-stage { min-height: min(260px, 70vw); }
 }
 
 /* ---- Everything in GrocGo: the promo films' closing list, each tick drawing on as it comes into view ---- */

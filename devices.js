@@ -8,10 +8,12 @@ import {
   AmbientLight,
   Box3,
   BoxGeometry,
+  CanvasTexture,
   CylinderGeometry,
   DirectionalLight,
   ExtrudeGeometry,
   Group,
+  LinearFilter,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
@@ -19,6 +21,7 @@ import {
   PerspectiveCamera,
   PMREMGenerator,
   PointLight,
+  Raycaster,
   RoomEnvironment,
   Scene,
   Shape,
@@ -28,8 +31,9 @@ import {
   Texture,
   Vector2,
   Vector3,
+  VideoTexture,
   WebGLRenderer,
-} from './vendor/three.min.js?v=de798b619f8c';
+} from './vendor/three.min.js?v=b488818ec04a';
 import { assetUrl } from './assets.js?v=8c9e913a9eba';
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -236,6 +240,7 @@ function springOffset(seconds) {
   return -PANE_ENTER_OVERSHOOT * decay * (Math.cos(damped * seconds) + (dampingRatio * natural / damped) * Math.sin(damped * seconds));
 }
 const CHANGES = {
+  dissolve: { seconds: 0.32, frame: (t) => ({ amount: easeInOutCubic(t / 0.32), offset: 0 }) },
   resize: { seconds: 0.42, frame: (t) => ({ amount: easeInOutCubic(t / 0.42), offset: 0 }) },
   paneIn: {
     seconds: 0.24 + SPRING.seconds,
@@ -791,6 +796,38 @@ export class PhoneStage extends Stage {
     return this.phone.screen;
   }
 
+  /** The nutrition clip or cooking timer occupies the same screen mesh as its still, at every angle. */
+  setLiveSurface(source) {
+    const face = this.screen.object.children[0];
+    face.material = this.screen.material;
+    this.liveTexture?.dispose();
+    this.liveTexture = null;
+    if (!source) return;
+    const texture = source instanceof HTMLVideoElement ? new VideoTexture(source) : new CanvasTexture(source);
+    texture.colorSpace = SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = LinearFilter;
+    this.liveTexture = texture;
+    this.liveMaterial ??= new MeshBasicMaterial({toneMapped: false});
+    this.liveMaterial.map = texture;
+    this.liveMaterial.needsUpdate = true;
+    face.material = this.liveMaterial;
+    wake();
+  }
+
+  refreshLiveSurface() {
+    if (this.liveTexture) this.liveTexture.needsUpdate = true;
+  }
+
+  screenPoint(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const pointer = new Vector2(2 * (clientX - rect.left) / rect.width - 1, 1 - 2 * (clientY - rect.top) / rect.height);
+    this.raycaster ??= new Raycaster();
+    this.raycaster.setFromCamera(pointer, this.camera);
+    const hit = this.raycaster.intersectObject(this.screen.object.children[0])[0];
+    if (hit?.uv) return { x: hit.uv.x, y: 1 - hit.uv.y };
+  }
+
   /** Fetches screens ahead of showing them, so a change of screen does not wait for the network. */
   preload(names) {
     for (const name of names) this.library.load(name).catch((error) => console.warn('[GrocGo site] screen picture', error));
@@ -821,7 +858,7 @@ export class PhoneStage extends Stage {
     const centring = MathUtils.clamp((magnification - 1) / 0.4, 0, 1);
     this.camera.position.set(this.focusPoint.x * centring, this.focusPoint.y * centring, distance);
     this.camera.lookAt(this.camera.position.x, this.camera.position.y, 0);
-    this.phone.screen.update(seconds);
+    this.screen.update(seconds);
   }
 }
 

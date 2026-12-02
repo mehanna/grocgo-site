@@ -3,6 +3,7 @@
 // The 3D devices come from devices.js; where WebGL is missing (or devices.js cannot load) the same parts drive the
 // flat screens the page already shows, so every feature stays visible.
 import { assetUrl } from './assets.js?v=8c9e913a9eba';
+import { paintTimer, countdown, SIMMER_SECONDS } from './demo-timer.js?v=818930ba69aa';
 
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** How long each screen of a feature stays before the next one. */
@@ -18,29 +19,51 @@ const readJson = (id) => {
  * Shows each name in turn, starting now, as show(name, index, first); returns a function that stops it. A hidden tab
  * keeps its place.
  */
-function cycleScreens(names, show, element) {
-  show(names[0], 0, true);
-  if (names.length < 2) return () => {};
+function cycleScreens(screens, show, element) {
+  show(screens[0], 0, true);
+  if (screens.length < 2) return () => {};
   let index = 0;
   let visible = false;
-  const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
+  let timer;
+  function schedule() {
+    clearInterval(timer);
+    if (!visible || document.hidden) return;
+    timer = setInterval(() => {
+      index = (index + 1) % screens.length;
+      show(screens[index], index, false);
+    }, SCREEN_STAY_MS);
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    schedule();
+  });
   observer.observe(element);
-  const timer = setInterval(() => {
-    if (document.hidden || !visible) return;
-    index = (index + 1) % names.length;
-    show(names[index], index, false);
-  }, SCREEN_STAY_MS);
-  return () => { clearInterval(timer); observer.disconnect(); };
+  document.addEventListener('visibilitychange', schedule);
+  return () => {
+    clearInterval(timer);
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', schedule);
+  };
 }
 
 /** Runs `callback` once, the first time `element` comes into view. */
 function onFirstView(element, callback, threshold = 0.35, rootMargin = '0px') {
   if (!element) return;
-  const observer = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return;
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
     observer.disconnect();
+    element.removeEventListener('pointerdown', start, true);
+    element.removeEventListener('click', start, true);
     callback();
+  }
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) start();
   }, { threshold, rootMargin });
+  // A jump from the navigation or a keyboard activation can reach a feature before its observer fires.
+  element.addEventListener('pointerdown', start, true);
+  element.addEventListener('click', start, true);
   observer.observe(element);
 }
 
@@ -71,20 +94,39 @@ function watchDrawing(container, canvas) {
   });
 }
 
-function phoneDisplay(container, devices, { margin, onFirstPicture } = {}) {
+function phoneDisplay(container, devices, options) {
   const flat = container.querySelector('.flat-phone img');
+  const showFlat = (name) => { flat.src = assetUrl(`screens/${name}.webp`); };
+  let stage, surface;
+  function setLiveSurface(source) {
+    if (surface === source) return;
+    surface?.remove();
+    surface = source;
+    flat.parentElement.classList.toggle('has-live-screen', Boolean(source));
+    if (source) {
+      source.className = 'screen-media';
+      source.setAttribute('aria-hidden', 'true');
+      flat.after(source);
+    }
+    stage?.setLiveSurface(source);
+  }
   if (devices) {
     try {
       const canvas = container.querySelector('canvas');
-      const stage = new devices.PhoneStage(canvas, { margin });
+      stage = new devices.PhoneStage(canvas, options);
       stage.screen.onFirstPicture = () => {
         container.classList.add('is-3d');
-        onFirstPicture?.();
       };
       watchDrawing(container, canvas);
+      let current;
+      canvas.addEventListener('webglcontextlost', () => { if (current) showFlat(current); });
       return {
-        stage,
-        show: (name) => stage.screen.show(name),
+        stage, setLiveSurface,
+        show(name, change) {
+          current = name;
+          stage.screen.show(name, change);
+          if (container.classList.contains('is-flat')) showFlat(name);
+        },
         preload: (names) => stage.preload(names),
         setPose: (pose, options) => stage.setPose(pose, options),
       };
@@ -93,10 +135,10 @@ function phoneDisplay(container, devices, { margin, onFirstPicture } = {}) {
     }
   }
   useFlatScreen(container);
-  return { stage: null, show: (name) => { flat.src = assetUrl(`screens/${name}.webp`); }, preload: () => {}, setPose: () => {} };
+  return { stage: null, setLiveSurface, show: showFlat, preload: () => {}, setPose: () => {} };
 }
 
-function duoDisplay(container, devices, { margin } = {}) {
+function duoDisplay(container, devices, { margin, onFirstPicture } = {}) {
   if (devices) {
     try {
       const canvas = container.querySelector('canvas');
@@ -104,6 +146,7 @@ function duoDisplay(container, devices, { margin } = {}) {
       let fallback, posture, picture;
       stage.duo.screens.innerRight.onFirstPicture = () => {
         if (!container.classList.contains('is-flat')) container.classList.add('is-3d');
+        onFirstPicture?.();
       };
       watchDrawing(container, canvas);
       canvas.addEventListener('webglcontextlost', () => {
@@ -145,6 +188,7 @@ function flatDuoDisplay(container) {
     const onCover = open < 0.5 && Boolean(cover);
     const name = onCover ? cover : inner;
     frame.classList.toggle('is-cover', onCover);
+    frame.classList.toggle('is-cooking', Boolean(cooking));
     const lift = Math.sin(Math.PI * open);
     glass.style.opacity = onCover || cooking || open === 1 ? '0' : String(Math.min(1, 2.9 * lift));
     if (name && flat.dataset.screen !== name) {
@@ -185,82 +229,212 @@ function setupNavigation() {
   update();
 }
 
-/** The opening fits the whole iPhone under the download button, then lifts it into the middle as the words fade. */
+function nutritionClip(display) {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'none';
+  video.src = assetUrl('screens/phone-rice-nutrition.mp4');
+  let active = true;
+  let finished = false;
+  video.onplaying = () => { if (active && !video.paused) display.setLiveSurface(video); };
+  video.onended = video.onerror = () => { finished = true; if (active) display.setLiveSurface(null); };
+  return {
+    sync(visible, reduced) {
+      if (!visible || reduced) {
+        video.pause();
+        if (reduced) display.setLiveSurface(null);
+      } else if (!finished && video.paused) {
+        video.play().catch(() => {}); // Safari may require a gesture. The complete nutrition card is already visible.
+      }
+    },
+    stop() {
+      active = false;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      display.setLiveSurface(null);
+    },
+  };
+}
+
+function simmerTimer(display, button, onManual) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 660;
+  canvas.height = 1434;
+  const ctx = canvas.getContext('2d');
+  const background = new Image();
+  let ready = false, active = true, visible = false;
+  let state = 'idle', remaining = SIMMER_SECONDS * 1000, end = 0, tick, autoStart;
+  function draw() {
+    clearTimeout(tick);
+    if (!active) return;
+    if (state === 'running') {
+      remaining = Math.max(0, end - Date.now());
+      if (remaining === 0) state = 'finished';
+    }
+    const seconds = Math.ceil(remaining / 1000);
+    const verb = { idle: 'Start', running: 'Pause', paused: 'Resume', finished: 'Restart' }[state];
+    button.textContent = verb + ' timer · ' + countdown(seconds);
+    if (ready && visible && state !== 'idle') {
+      paintTimer(ctx, state, seconds);
+      display.setLiveSurface(canvas);
+      display.stage?.refreshLiveSurface();
+    }
+    if (state === 'running' && visible) tick = setTimeout(draw, (remaining % 1000 || 1000) + 5);
+  }
+  function toggle() {
+    if (state === 'running') {
+      remaining = Math.max(0, end - Date.now());
+      state = remaining > 0 ? 'paused' : 'finished';
+    } else {
+      if (state === 'finished') remaining = SIMMER_SECONDS * 1000;
+      end = Date.now() + remaining;
+      state = 'running';
+    }
+    draw();
+  }
+  function press() { onManual(); clearTimeout(autoStart); toggle(); }
+  background.onload = () => {
+    if (!active || !ctx) return;
+    ctx.drawImage(background, 0, 0, canvas.width, canvas.height);
+    ready = true;
+    draw();
+  };
+  background.src = assetUrl('screens/phone-rice-simmer.webp');
+  button.hidden = false;
+  button.addEventListener('click', press);
+  draw();
+  return {
+    sync(inView, reduced, manual) {
+      visible = inView;
+      clearTimeout(autoStart);
+      if (visible && !reduced && !manual && state === 'idle') autoStart = setTimeout(toggle, 1000);
+      draw();
+    },
+    press,
+    stop() {
+      active = false;
+      clearTimeout(tick);
+      clearTimeout(autoStart);
+      button.removeEventListener('click', press);
+      button.hidden = true;
+      display.setLiveSurface(null);
+    },
+  };
+}
+
+/** Play the same sample trip on either phone. A tap gives the visitor control for the rest of this visit. */
+function playShoppingDemo(container, display, steps, { onManual, onEnd, initiallyManual = false, startIndex = 0 } = {}) {
+  const button = container.parentElement.querySelector('.demo-next');
+  const clockButton = container.parentElement.querySelector('.demo-clock');
+  const label = button.firstElementChild;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let index = startIndex;
+  let visible = false;
+  let manual = initiallyManual;
+  let timer, media, pointer;
+  function hold() {
+    manual = true;
+    onManual?.();
+    clearTimeout(timer);
+  }
+  function show() {
+    const step = steps[index];
+    media?.stop();
+    media = null;
+    display.show(step.screen, 'dissolve');
+    container.dataset.screen = step.screen;
+    if (step.screen === 'phone-rice-simmer') media = simmerTimer(display, clockButton, hold);
+    if (step.screen === 'phone-rice-nutrition') media = nutritionClip(display);
+    label.textContent = step.action;
+    const next = steps[(index + 1) % steps.length];
+    display.preload([next.screen]);
+  }
+  function advance() {
+    if (index === steps.length - 1 && onEnd?.(manual)) return;
+    index = (index + 1) % steps.length;
+    show();
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    media?.sync(visible && !document.hidden, motion.matches, manual);
+    if (visible && !document.hidden && !manual && !motion.matches && !button.matches(':focus')) {
+      timer = setTimeout(advance, media ? 6500 : SCREEN_STAY_MS);
+    }
+  }
+  function tap() {
+    hold();
+    advance();
+  }
+  function down(event) { pointer = { x: event.clientX, y: event.clientY }; }
+  function up(event) {
+    if (!pointer || Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) > 8) return;
+    pointer = null;
+    let point;
+    if (display.stage && !container.classList.contains('is-flat')) point = display.stage.screenPoint(event.clientX, event.clientY);
+    else {
+      const rect = container.querySelector('.flat-phone img').getBoundingClientRect();
+      point = {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height};
+    }
+    if (!point || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
+    if (media?.press && point.x > 24/440 && point.x < 270/440 && point.y > 362/956 && point.y < 418/956) media.press();
+    else if (steps[index].screen === 'phone-rice-nutrition' && point.x > .10 && point.x < .90 && point.y >= 767/956 && point.y <= 817/956) tap();
+  }
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    schedule();
+  }, { threshold: 0.25 });
+  observer.observe(container);
+  document.addEventListener('visibilitychange', schedule);
+  motion.addEventListener('change', schedule);
+  button.addEventListener('click', tap);
+  button.addEventListener('focus', schedule);
+  button.addEventListener('blur', schedule);
+  container.addEventListener('pointerdown', down);
+  container.addEventListener('pointerup', up);
+  button.hidden = false;
+  show();
+  return () => {
+    clearTimeout(timer);
+    media?.stop();
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', schedule);
+    motion.removeEventListener('change', schedule);
+    button.removeEventListener('click', tap);
+    button.removeEventListener('focus', schedule);
+    button.removeEventListener('blur', schedule);
+    container.removeEventListener('pointerdown', down);
+    container.removeEventListener('pointerup', up);
+    button.hidden = true;
+  };
+}
+
+/** Keep the list facing the reader until they rotate or drag the phone. */
 function setupHero(devices) {
-  const hero = document.querySelector('.hero');
-  const container = hero?.querySelector('[data-device="hero"]');
+  const container = document.querySelector('[data-device="hero"]');
   if (!container) return;
-  const pin = hero.querySelector('.hero-pin');
-  const copy = hero.querySelector('.hero-copy');
-  const button = hero.querySelector('.turn-iphone');
-  const label = button?.querySelector('.turn-label');
-  const flat = container.querySelector('.flat-phone');
+  const display = phoneDisplay(container, devices, { margin: 1.012 });
+  playShoppingDemo(container, display, readJson('shopping-demo'));
+  if (!display.stage) return;
+  const button = container.parentElement.querySelector('.turn-iphone');
+  const label = button.querySelector('.turn-label');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const margin = 1.12;
-  const display = phoneDisplay(container, devices, { margin, onFirstPicture: () => {
-    // Settle from a three-quarter view with the app already visible on the first frame.
-    turn = 0;
-    measure();
-  } });
-  const screens = readJson('hero-screens');
-  let turn = reduced.matches ? 0 : -.46;
+  let turn = 0;
   let animation = 0;
   let back = false;
-  let pose;
-  let lastProgress;
-  let scrollStart, scrollRange, widthFit, startHeight, startCentre;
-  let scrollFrame = 0;
-  let visible = true;
-  let screen = 0;
-
-  function draw(instantly) {
-    display.setPose({ ...pose, yaw: pose.yaw + turn }, { instantly });
-  }
-
-  // Only a layout change needs DOM measurements. During scrolling the geometry comes from this cached viewport.
-  function measure(instantly = false) {
-    const height = pin.clientHeight;
-    if (!height || !pin.clientWidth) return;
-    scrollStart = hero.getBoundingClientRect().top + scrollY;
-    scrollRange = Math.max(1, hero.offsetHeight - height);
-    const top = copy.offsetHeight + 12;
-    const bottom = (button?.offsetTop || height - 51) - 7;
-    // Match the stage's width limit on tall phones. The flat fallback uses the same centre and height.
-    const model = display.stage?.phone;
-    const aspect = model ? model.width / model.height : .47;
-    widthFit = Math.min(1, pin.clientWidth / height / (aspect * 1.3));
-    startHeight = Math.min(Math.max(.12, (bottom - top) / height), .92 * widthFit);
-    startCentre = (top + bottom) / (2 * height);
-    lastProgress = undefined;
-    frame(instantly);
-  }
-
-  function frame(instantly = false) {
-    const progress = Math.min(1, Math.max(0, (scrollY - scrollStart) / scrollRange));
-    if (progress === lastProgress) return;
-    lastProgress = progress;
-    const fraction = startHeight + (.86 * widthFit - startHeight) * progress;
-    const centre = startCentre + (.49 - startCentre) * progress;
-    copy.style.setProperty('--hero-progress', progress.toFixed(3));
-    if (!display.stage || container.classList.contains('is-flat')) {
-      flat.style.setProperty('--opening-height', `${fraction * 100}%`);
-      flat.style.setProperty('--opening-centre', `${centre * 100}%`);
-    }
-    if (copy.inert !== (progress >= .56)) copy.inert = progress >= .56;
-    pose = { yaw: -.38 * (1 - progress), pitch: .12 - .1 * progress, roll: -.03 * (1 - progress),
-      zoom: fraction * margin / widthFit, drop: (centre - .5) / fraction };
-    draw(instantly || reduced.matches);
-  }
-
+  const draw = () => display.setPose({ yaw: turn }, { instantly: true });
+  display.stage.idle = false;
   function updateLabel() {
-    if (label) label.textContent = reduced.matches ? (back ? 'Show front' : 'Show back') : 'Rotate iPhone';
+    label.textContent = reduced.matches ? (back ? 'Show front' : 'Show back') : 'Rotate iPhone';
   }
-  button?.addEventListener('click', () => {
+  button.addEventListener('click', () => {
     if (reduced.matches) {
       back = !back;
       turn = back ? Math.PI : 0;
       updateLabel();
-      draw(true);
+      draw();
       return;
     }
     if (animation) return;
@@ -271,7 +445,7 @@ function setupHero(devices) {
       const half = Math.floor(halves);
       const t = halves - half;
       turn = halves === 2 ? 0 : Math.PI * (half + t * t * (3 - 2 * t));
-      draw(true);
+      draw();
       animation = halves < 2 ? requestAnimationFrame(rotate) : 0;
     }
     animation = requestAnimationFrame(rotate);
@@ -281,31 +455,12 @@ function setupHero(devices) {
     animation = 0;
     back = false;
     turn = 0;
-    if (display.stage) display.stage.idle = !reduced.matches;
     updateLabel();
-    draw(true);
+    draw();
   });
-
-  if (button) button.hidden = false;
+  button.hidden = false;
   updateLabel();
-  display.stage?.followPointer(container, { drag: true });
-  measure(true);
-  container.querySelector('canvas').addEventListener('webglcontextlost', () => measure(true));
-  const sizeObserver = new ResizeObserver(() => measure(true));
-  sizeObserver.observe(pin);
-  sizeObserver.observe(copy);
-  addEventListener('scroll', () => {
-    if (scrollFrame || (lastProgress === 1 && scrollY >= scrollStart + scrollRange)) return;
-    scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; frame(); });
-  }, { passive: true });
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(pin);
-  display.preload(screens);
-  display.show(screens[screen]);
-  setInterval(() => {
-    if (!visible || document.hidden || reduced.matches || animation || container.querySelector('.is-dragging')) return;
-    screen = (screen + 1) % screens.length;
-    display.show(screens[screen]);
-  }, 4000);
+  display.stage.followPointer(container, { drag: true });
 }
 
 /**
@@ -314,28 +469,30 @@ function setupHero(devices) {
  * the explorer moves on by itself while it is on screen, the open row's progress line filling meanwhile; the pointer
  * resting on the explorer holds it.
  */
-function setupExplorer(explorer, { onOpen, stopMs = null }) {
+function setupExplorer(explorer, { onOpen, stopMs = null, initialIndex = 0, initialManual = false }) {
   const rows = Array.from(explorer.querySelectorAll('.explorer-row'));
   const tabs = Array.from(explorer.querySelectorAll('.explorer-tab'));
   let current = -1;
   let timer = null;
   let visible = false;
   let held = false;
+  let manual = false;
 
   const schedule = () => {
     clearTimeout(timer);
     timer = null;
     const row = rows[current];
     row.classList.remove('is-playing');
-    if (!stopMs || REDUCED_MOTION || !visible || held) return;
+    if (!stopMs || REDUCED_MOTION || !visible || held || manual || document.hidden || explorer.contains(document.activeElement)) return;
     const duration = stopMs(current);
+    if (!duration) return;
     row.style.setProperty('--stop-ms', `${duration}ms`);
     void row.offsetWidth; // restart the progress line's animation
     row.classList.add('is-playing');
     timer = setTimeout(() => open((current + 1) % rows.length), duration);
   };
 
-  function open(index) {
+  function open(index, keepManual = false) {
     if (index < 0 || index >= rows.length) return;
     const changed = index !== current;
     current = index;
@@ -347,13 +504,19 @@ function setupExplorer(explorer, { onOpen, stopMs = null }) {
       row.querySelector('.row-head').setAttribute('aria-expanded', String(isOpen));
     });
     tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.group === group)));
-    if (changed) onOpen(index, rows[index].querySelector('.row-body'));
+    if (changed) {
+      manual = keepManual;
+      onOpen(index, rows[index].querySelector('.row-body'), {
+        open, manual, hold() { manual = true; schedule(); },
+      });
+    }
     schedule();
   }
 
-  rows.forEach((row, index) => row.querySelector('.row-head').addEventListener('click', () => open(index)));
-  tabs.forEach((tab) => tab.addEventListener('click', () => open(rows.findIndex((row) => row.dataset.group === tab.dataset.group))));
+  rows.forEach((row, index) => row.querySelector('.row-head').addEventListener('click', () => open(index, true)));
+  tabs.forEach((tab) => tab.addEventListener('click', () => open(rows.findIndex((row) => row.dataset.group === tab.dataset.group), true)));
   explorer.querySelector('.explorer-rows').addEventListener('keydown', (event) => {
+    if (!event.target.closest('.row-head')) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
@@ -361,6 +524,9 @@ function setupExplorer(explorer, { onOpen, stopMs = null }) {
     rows[current].querySelector('.row-head').focus({ preventScroll: true });
   });
   if (stopMs) {
+    explorer.addEventListener('focusin', schedule);
+    explorer.addEventListener('focusout', (event) => { if (!explorer.contains(event.relatedTarget)) queueMicrotask(schedule); });
+    document.addEventListener('visibilitychange', schedule);
     explorer.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') { held = true; schedule(); } });
     explorer.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') { held = false; schedule(); } });
     new IntersectionObserver(([entry]) => {
@@ -368,7 +534,7 @@ function setupExplorer(explorer, { onOpen, stopMs = null }) {
       if (current >= 0) schedule();
     }, { threshold: 0.35 }).observe(explorer);
   }
-  open(0);
+  open(initialIndex, initialManual);
 }
 
 /**
@@ -386,47 +552,68 @@ function setupTour(devices) {
   const PHONE_TURN = 0.5;
   const narrow = matchMedia('(max-width: 860px)');
   let stopScreens = () => {};
+  const query = new URLSearchParams(location.search);
+  const requested = query.get('feature');
+  const requestedIndex = stops.findIndex(stop => stop.id === requested);
+  let firstScreen = query.get('screen');
   setupExplorer(explorer, {
-    onOpen: (index) => {
+    initialIndex: Math.max(0, requestedIndex),
+    initialManual: requestedIndex >= 0,
+    onOpen: (index, _body, playback) => {
       const stop = stops[index];
-      display.preload(stop.screens);
       display.setPose(narrow.matches ? { ...stop.pose, yaw: stop.pose.yaw * PHONE_TURN } : stop.pose);
       stopScreens();
-      stopScreens = cycleScreens(stop.screens, display.show, container);
-      // Fetch the next stop's screens while this one plays.
-      if (stops[index + 1]) display.preload(stops[index + 1].screens);
+      if (stop.demo) {
+        stopScreens = playShoppingDemo(container, display, stop.demo, {
+          onManual: playback.hold,
+          initiallyManual: playback.manual,
+          startIndex: Math.max(0, stop.demo.findIndex(step => step.screen === firstScreen)),
+          onEnd(manual) {
+            if (manual && (stop.id === 'cost' || stop.id === 'cooking')) return false;
+            const replay = manual && stop.id === 'recipes';
+            playback.open(replay ? 0 : (index + 1) % stops.length, manual);
+            return true;
+          },
+        });
+        firstScreen = null;
+      } else {
+        display.preload(stop.screens);
+        stopScreens = cycleScreens(stop.screens, (name) => display.show(name), container);
+      }
+      if (stops[index + 1]) display.preload([stops[index + 1].screens[0]]);
     },
-    stopMs: (index) => Math.max(2, stops[index].screens.length) * SCREEN_STAY_MS,
+    stopMs: (index) => stops[index].demo ? 0 : Math.max(2, stops[index].screens.length) * SCREEN_STAY_MS,
   });
 }
 
-/**
- * iPhone Duo: each stop plays the Duo on a loop, as the owner asked: shut on its cover screen, it unfolds, shows the
- * full screen, opens the side pane a tap makes and closes it, then folds shut again. The slider (in the open row)
- * follows it; dragging the slider takes over until another stop is picked. Cooking mode
- * rests half-open, the fold across.
- */
+/** Each Duo feature unfolds once, then shows its two-pane view. Replay and the slider take over on demand. */
 function setupDuo(devices) {
   const explorer = document.querySelector('.explorer-duo');
   if (!explorer) return;
   const postures = readJson('duo-postures');
   const container = explorer.querySelector('[data-device="duo"]');
-  const display = duoDisplay(container, devices, { margin: 1.16 });
-  if (display.stage) display.stage.followPointer(container, { drag: true });
+  let ready = false;
+  const display = duoDisplay(container, devices, {
+    margin: 1.025,
+    onFirstPicture() { ready = true; syncPlayback(); },
+  });
+  ready = !display.stage;
+  display.stage?.followPointer(container, { drag: true });
   const fold = explorer.querySelector('.fold');
   const slider = fold.querySelector('input');
+  const replay = explorer.querySelector('.replay-duo');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const HALF_OPEN = 0.62;
+  const UNFOLD_MS = 1200;
   const SLIDER_MAX = Number(slider.max);
-  /** How long each moment of the loop lasts (the fold itself eases over about a second and a half). */
-  const LOOP_MS = { shut: 1600, unfold: 1700, full: 2400, split: 2800, closed: 1200, fold: 1700 };
   const sliderOpen = () => Number(slider.value) / SLIDER_MAX;
   let posture = postures[0];
-  let run = { live: false };
   let visible = false;
-  let manual = false;
+  let pending = true;
   let open = 0;
   let foldTarget = 0;
   let foldFrame = 0;
+  let splitTimer = 0;
 
   function drawFold(amount) {
     open = amount;
@@ -440,10 +627,10 @@ function setupDuo(devices) {
     cancelAnimationFrame(foldFrame);
     foldFrame = 0;
     foldTarget = target;
-    if (instantly || REDUCED_MOTION || target === open) return drawFold(target);
+    if (instantly || motion.matches || target === open) return drawFold(target);
     const from = open;
     const start = performance.now();
-    const duration = LOOP_MS.unfold * Math.sqrt(Math.abs(target - from));
+    const duration = UNFOLD_MS * Math.sqrt(Math.abs(target - from));
     function frame(now) {
       const t = Math.min(1, (now - start) / duration);
       drawFold(t === 1 ? target : from + (target - from) * t * t * (3 - 2 * t));
@@ -452,72 +639,58 @@ function setupDuo(devices) {
     foldFrame = requestAnimationFrame(frame);
   }
 
-  /** The loop for the current stop; it stops when another stop is picked or the slider is dragged. */
-  async function play() {
-    run.live = false;
-    const current = { live: true };
-    run = current;
-    const [full, split] = posture.inner;
-    if (posture.laptop || REDUCED_MOTION) {
-      display.showInner(full);
-      moveFold(posture.laptop ? HALF_OPEN : 1);
+  function play() {
+    clearTimeout(splitTimer);
+    pending = false;
+    display.showInner(posture.inner[0]);
+    if (posture.laptop || motion.matches) {
+      moveFold(posture.laptop ? HALF_OPEN : 1, true);
       return;
     }
-    const step = async (milliseconds) => { await wait(milliseconds); return current.live; };
-    while (current.live) {
-      // Fold shut first, unless it already is (the first time round).
-      if (open > 0.02) {
-        moveFold(0);
-        if (!(await step(LOOP_MS.fold))) return;
-      }
-      display.showInner(full);
-      if (!(await step(LOOP_MS.shut))) return;
-      moveFold(1);
-      if (!(await step(LOOP_MS.unfold + LOOP_MS.full))) return;
-      if (split) {
-        display.showInner(split, 'open');
-        if (!(await step(LOOP_MS.split))) return;
-        display.showInner(full, 'close');
-        if (!(await step(LOOP_MS.closed))) return;
-      }
+    moveFold(0, true);
+    moveFold(1);
+    if (posture.inner[1]) {
+      splitTimer = setTimeout(() => display.showInner(posture.inner[1], 'open'), UNFOLD_MS + 3600);
     }
   }
 
   function syncPlayback() {
-    run.live = false;
-    if (!visible || document.hidden) {
+    if (visible && !document.hidden) {
+      if (ready && pending) play();
+    } else {
+      clearTimeout(splitTimer);
       if (foldFrame) moveFold(foldTarget, true);
-    } else if (!manual) play();
+    }
   }
 
   setupExplorer(explorer, {
-    // The slider sits in the open row (cooking mode, which rests half-open, has none).
     onOpen: (index, body) => {
       posture = postures[index];
       display.setPosture(posture);
       display.showInner(posture.inner[0]);
       fold.hidden = Boolean(posture.laptop);
+      replay.hidden = Boolean(posture.laptop) || motion.matches;
       body.append(fold);
-      manual = false;
+      pending = true;
       syncPlayback();
     },
   });
-
-  // Dragging the slider takes over from the loop; let go and it settles shut or open (only cooking rests half-open).
+  replay.addEventListener('click', play);
   slider.addEventListener('input', () => {
-    manual = true;
-    run.live = false;
+    clearTimeout(splitTimer);
+    pending = false;
     moveFold(sliderOpen(), true);
   });
-  slider.addEventListener('change', () => {
-    const settled = sliderOpen() < 0.5 ? 0 : 1;
-    moveFold(settled);
+  slider.addEventListener('change', () => moveFold(sliderOpen() < 0.5 ? 0 : 1));
+  motion.addEventListener('change', () => {
+    replay.hidden = Boolean(posture.laptop) || motion.matches;
+    pending = true;
+    syncPlayback();
   });
-  moveFold(0, true);
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     syncPlayback();
-  }).observe(container);
+  }, { threshold: 0.15 }).observe(container);
   document.addEventListener('visibilitychange', syncPlayback);
 }
 
@@ -644,26 +817,17 @@ function setupShareSteps() {
   }, { threshold: 0.4 }).observe(list);
 }
 
-/** The watch: its screens take turns, and it leans toward the pointer. */
+/** Change the app on the glass while the case, crown and band hold their position. */
 function setupWatch() {
-  const section = document.querySelector('.watch-section');
+  const section = document.querySelector('#watch');
   if (!section) return;
-  const screen = section.querySelector('.watch-screen img');
   const watch = section.querySelector('.watch');
-  const DIM_MS = 180;
-  onFirstView(watch, () => cycleScreens(readJson('watch-screens'), (name) => {
-    const source = assetUrl(`screens/${name}.webp`);
-    if (screen.getAttribute('src') === source) return;
-    screen.classList.add('is-dim');
-    setTimeout(() => { screen.src = source; screen.classList.remove('is-dim'); }, DIM_MS);
-  }, watch));
-  if (REDUCED_MOTION || !matchMedia('(hover: hover)').matches) return;
-  section.addEventListener('pointermove', (event) => {
-    const box = section.getBoundingClientRect();
-    watch.style.setProperty('--lean-x', ((event.clientX - box.left) / box.width - 0.5).toFixed(3));
-    watch.style.setProperty('--lean-y', ((event.clientY - box.top) / box.height - 0.5).toFixed(3));
-  });
-  section.addEventListener('pointerleave', () => { watch.style.setProperty('--lean-x', '0'); watch.style.setProperty('--lean-y', '0'); });
+  const views = readJson('watch-screens');
+  const screen = watch.querySelector('.watch-screen img');
+  cycleScreens(views, view => {
+    screen.src = assetUrl(`screens/${view.screen}.webp`);
+    watch.setAttribute('aria-label', 'GrocGo on Apple Watch Ultra. ' + view.alt + '.');
+  }, section.querySelector('.watch-stage'));
 }
 
 // ---------------------------------------------------------------- the gallery
@@ -1064,7 +1228,7 @@ function setupShareButton() {
 
 async function loadDevices() {
   try {
-    const devices = await import('./devices.js?v=ef74e0d5fc13');
+    const devices = await import('./devices.js?v=655b9cc0455e');
     return devices.canDraw3D() ? devices : null;
   } catch (error) {
     console.warn('[GrocGo site] the 3D devices could not load; showing flat screens', error);
