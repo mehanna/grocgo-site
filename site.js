@@ -325,7 +325,7 @@ function simmerTimer(display, button, onManual) {
 }
 
 /** Play the same sample trip on either phone. A tap gives the visitor control for the rest of this visit. */
-function playShoppingDemo(container, display, steps, { onManual, onEnd, initiallyManual = false, startIndex = 0 } = {}) {
+function playShoppingDemo(container, display, steps, { onEnd, initiallyManual = false, startIndex = 0 } = {}) {
   const button = container.parentElement.querySelector('.demo-next');
   const clockButton = container.parentElement.querySelector('.demo-clock');
   const label = button.firstElementChild;
@@ -336,7 +336,6 @@ function playShoppingDemo(container, display, steps, { onManual, onEnd, initiall
   let timer, media, pointer;
   function hold() {
     manual = true;
-    onManual?.();
     clearTimeout(timer);
   }
   function show() {
@@ -463,127 +462,124 @@ function setupHero(devices) {
   display.stage.followPointer(container, { drag: true });
 }
 
-/**
- * A feature explorer (build-site.ts featureExplorer): one row open at a time, picked by its row, its tab (the rows of
- * other tabs wait hidden) or the arrow keys. `onOpen(index, body)` shows the stop on the device. With `stopMs(index)`
- * the explorer moves on by itself while it is on screen, the open row's progress line filling meanwhile; the pointer
- * resting on the explorer holds it.
- */
-function setupExplorer(explorer, { onOpen, stopMs = null, initialIndex = 0, initialManual = false }) {
-  const rows = Array.from(explorer.querySelectorAll('.explorer-row'));
-  const tabs = Array.from(explorer.querySelectorAll('.explorer-tab'));
-  let current = -1;
-  let timer = null;
-  let visible = false;
-  let held = false;
-  let manual = false;
+/** The three chapter posters share one interactive phone, created the first time a demo opens. */
+function setupTour(devicesReady) {
+  const section = document.querySelector('#features');
+  if (!section) return;
+  const dialog = section.querySelector('.feature-demo');
+  const container = dialog.querySelector('.device-tour');
+  const picker = dialog.querySelector('.feature-picker');
+  const title = dialog.querySelector('#feature-title');
+  const description = dialog.querySelector('.feature-description');
+  const stops = readJson('tour-stops');
+  const narrow = matchMedia('(max-width: 860px)');
+  let display, stopPlayback;
+  let opener;
+  let visit = 0;
 
-  const schedule = () => {
-    clearTimeout(timer);
-    timer = null;
-    const row = rows[current];
-    row.classList.remove('is-playing');
-    if (!stopMs || REDUCED_MOTION || !visible || held || manual || document.hidden || explorer.contains(document.activeElement)) return;
-    const duration = stopMs(current);
-    if (!duration) return;
-    row.style.setProperty('--stop-ms', `${duration}ms`);
-    void row.offsetWidth; // restart the progress line's animation
-    row.classList.add('is-playing');
-    timer = setTimeout(() => open((current + 1) % rows.length), duration);
-  };
+  async function open(index, screen, manual) {
+    const stop = stops[index];
+    if (!stop) return;
+    const current = ++visit;
+    stopPlayback?.();
+    stopPlayback = null;
+    picker.value = stop.id;
+    title.textContent = stop.title;
+    description.textContent = stop.text;
+    const steps = stop.demo ?? stop.screens.map((name, i) => ({
+      screen: name, action: i === stop.screens.length - 1 ? 'Next feature' : 'Next screen',
+    }));
+    const startIndex = Math.max(0, steps.findIndex(step => step.screen === screen));
+    const first = steps[startIndex].screen;
+    const flat = container.querySelector('.flat-phone img');
+    flat.src = assetUrl(`screens/${first}.webp`);
+    flat.alt = stop.title;
+    if (!dialog.open) dialog.showModal();
 
-  function open(index, keepManual = false) {
-    if (index < 0 || index >= rows.length) return;
-    const changed = index !== current;
-    current = index;
-    const group = rows[index].dataset.group;
-    rows.forEach((row, rowIndex) => {
-      const isOpen = rowIndex === index;
-      row.classList.toggle('is-open', isOpen);
-      row.hidden = Boolean(group) && row.dataset.group !== group;
-      row.querySelector('.row-head').setAttribute('aria-expanded', String(isOpen));
-    });
-    tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.group === group)));
-    if (changed) {
-      manual = keepManual;
-      onOpen(index, rows[index].querySelector('.row-body'), {
-        open, manual, hold() { manual = true; schedule(); },
-      });
+    const devices = await devicesReady;
+    if (current !== visit || !dialog.open) return;
+    if (!display) {
+      display = phoneDisplay(container, devices, { margin: 1.04 });
+      display.stage?.followPointer(container, { drag: true });
     }
-    schedule();
+    display.setPose(narrow.matches ? { ...stop.pose, yaw: stop.pose.yaw * 0.5 } : stop.pose);
+    // A visitor who picks a feature can watch its screens loop until they choose another one.
+    if (manual && !stop.demo && !REDUCED_MOTION) {
+      const screens = [...stop.screens.slice(startIndex), ...stop.screens.slice(0, startIndex)];
+      display.preload(screens);
+      stopPlayback = cycleScreens(screens, name => {
+        container.dataset.screen = name;
+        display.show(name);
+      }, container);
+      return;
+    }
+    stopPlayback = playShoppingDemo(container, display, steps, {
+      startIndex, initiallyManual: manual,
+      onEnd(isManual) {
+        if (isManual && (stop.id === 'cost' || stop.id === 'cooking')) return false;
+        const nextIndex = isManual && stop.id === 'recipes' ? 0 : (index + 1) % stops.length;
+        open(nextIndex, null, isManual);
+        return true;
+      },
+    });
   }
 
-  rows.forEach((row, index) => row.querySelector('.row-head').addEventListener('click', () => open(index, true)));
-  tabs.forEach((tab) => tab.addEventListener('click', () => open(rows.findIndex((row) => row.dataset.group === tab.dataset.group), true)));
-  explorer.querySelector('.explorer-rows').addEventListener('keydown', (event) => {
-    if (!event.target.closest('.row-head')) return;
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    open(Math.min(rows.length - 1, Math.max(0, current + step)));
-    rows[current].querySelector('.row-head').focus({ preventScroll: true });
+  section.querySelectorAll('[data-tour-start]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      opener = link;
+      open(stops.findIndex(stop => stop.id === link.dataset.tourStart), null, false);
+    });
   });
-  if (stopMs) {
-    explorer.addEventListener('focusin', schedule);
-    explorer.addEventListener('focusout', (event) => { if (!explorer.contains(event.relatedTarget)) queueMicrotask(schedule); });
-    document.addEventListener('visibilitychange', schedule);
-    explorer.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') { held = true; schedule(); } });
-    explorer.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') { held = false; schedule(); } });
-    new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      if (current >= 0) schedule();
-    }, { threshold: 0.35 }).observe(explorer);
+  picker.addEventListener('change', () => open(stops.findIndex(stop => stop.id === picker.value), null, true));
+  dialog.querySelector('.lightbox-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    visit++;
+    stopPlayback?.();
+    stopPlayback = null;
+    opener?.focus({ preventScroll: true });
+  });
+  const query = new URLSearchParams(location.search);
+  const requested = stops.findIndex(stop => stop.id === query.get('feature'));
+  if (requested >= 0 && (!location.hash || location.hash === '#features')) {
+    const chapter = picker.querySelector(`option[value="${stops[requested].id}"]`).parentElement;
+    opener = section.querySelector(`[data-tour-start="${chapter.firstElementChild.value}"]`);
+    open(requested, query.get('screen'), true);
   }
-  open(initialIndex, initialManual);
 }
 
-/**
- * The feature tour: the open stop turns the phone and plays that feature's screens; after showing each of them it moves
- * on to the next feature.
- */
-function setupTour(devices) {
-  const explorer = document.querySelector('.explorer-tour');
-  if (!explorer) return;
-  const stops = readJson('tour-stops');
-  const container = explorer.querySelector('[data-device="tour"]');
-  const display = phoneDisplay(container, devices, { margin: 1.04 });
-  if (display.stage) display.stage.followPointer(container, { drag: true });
-  /** On a phone the device is small: turn it less, so its screen stays easy to read. */
-  const PHONE_TURN = 0.5;
-  const narrow = matchMedia('(max-width: 860px)');
-  let stopScreens = () => {};
-  const query = new URLSearchParams(location.search);
-  const requested = query.get('feature');
-  const requestedIndex = stops.findIndex(stop => stop.id === requested);
-  let firstScreen = query.get('screen');
-  setupExplorer(explorer, {
-    initialIndex: Math.max(0, requestedIndex),
-    initialManual: requestedIndex >= 0,
-    onOpen: (index, _body, playback) => {
-      const stop = stops[index];
-      display.setPose(narrow.matches ? { ...stop.pose, yaw: stop.pose.yaw * PHONE_TURN } : stop.pose);
-      stopScreens();
-      if (stop.demo) {
-        stopScreens = playShoppingDemo(container, display, stop.demo, {
-          onManual: playback.hold,
-          initiallyManual: playback.manual,
-          startIndex: Math.max(0, stop.demo.findIndex(step => step.screen === firstScreen)),
-          onEnd(manual) {
-            if (manual && (stop.id === 'cost' || stop.id === 'cooking')) return false;
-            const replay = manual && stop.id === 'recipes';
-            playback.open(replay ? 0 : (index + 1) % stops.length, manual);
-            return true;
-          },
-        });
-        firstScreen = null;
-      } else {
-        display.preload(stop.screens);
-        stopScreens = cycleScreens(stop.screens, (name) => display.show(name), container);
-      }
-      if (stops[index + 1]) display.preload([stops[index + 1].screens[0]]);
-    },
-    stopMs: (index) => stops[index].demo ? 0 : Math.max(2, stops[index].screens.length) * SCREEN_STAY_MS,
+/** Picking a Duo row changes its posture and moves the hinge slider into the selected row. */
+function setupDuoRows(explorer, onOpen) {
+  const rows = Array.from(explorer.querySelectorAll('.explorer-row'));
+  const buttons = rows.map(row => row.querySelector('.row-head'));
+  let current = -1;
+  function open(index) {
+    if (index === current) return;
+    current = index;
+    rows.forEach((row, i) => {
+      row.classList.toggle('is-open', i === current);
+      buttons[i].setAttribute('aria-expanded', String(i === current));
+    });
+    onOpen(index, rows[index].querySelector('.row-body'));
+  }
+  buttons.forEach((button, i) => {
+    button.addEventListener('click', () => open(i));
+    button.addEventListener('keydown', event => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      open(Math.max(0, Math.min(rows.length - 1, i + step)));
+      buttons[current].focus({ preventScroll: true });
+    });
   });
+  open(0);
 }
 
 /** Each Duo feature unfolds once, then shows its two-pane view. Replay and the slider take over on demand. */
@@ -663,17 +659,15 @@ function setupDuo(devices) {
     }
   }
 
-  setupExplorer(explorer, {
-    onOpen: (index, body) => {
-      posture = postures[index];
-      display.setPosture(posture);
-      display.showInner(posture.inner[0]);
-      fold.hidden = Boolean(posture.laptop);
-      replay.hidden = Boolean(posture.laptop) || motion.matches;
-      body.append(fold);
-      pending = true;
-      syncPlayback();
-    },
+  setupDuoRows(explorer, (index, body) => {
+    posture = postures[index];
+    display.setPosture(posture);
+    display.showInner(posture.inner[0]);
+    fold.hidden = Boolean(posture.laptop);
+    replay.hidden = Boolean(posture.laptop) || motion.matches;
+    body.append(fold);
+    pending = true;
+    syncPlayback();
   });
   replay.addEventListener('click', play);
   slider.addEventListener('input', () => {
@@ -1244,8 +1238,9 @@ setupShareSteps();
 setupFilms();
 setupGallery();
 setupShareButton();
-const devices = await loadDevices();
+const devicesReady = loadDevices();
+setupTour(devicesReady);
+const devices = await devicesReady;
 setupHero(devices);
-// Prepare each lower device ahead of its entrance, once its section is a viewport away.
-onFirstView(document.querySelector('#features'), () => setupTour(devices), 0, '100% 0px');
+// Prepare the foldable phone one viewport before it enters.
 onFirstView(document.querySelector('#duo'), () => setupDuo(devices), 0, '100% 0px');

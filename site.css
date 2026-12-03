@@ -394,22 +394,84 @@ button { color: inherit; }
   .share-steps.is-playing .share-step { opacity: 1; }
 }
 
-/* ---- Feature explorers (the feature tour and the iPhone Duo): GrocGo's own layout, the device on the left and, on the
-   right, the app's tabs over numbered rows; the open row shows its words and a thin progress line (site.js) ---- */
+/* The feature chapters use the same phone frames, captions and mobile swipe as the neighboring sections. */
+.home > .tour { scroll-margin-top: calc(8px - var(--section-space)); }
+.tour .section-head { margin-bottom: clamp(28px, 4vw, 48px); }
+.feature-chapters {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 3.5vw, 52px);
+  max-width: 960px; margin: 0 auto; padding: 4px 0 12px; list-style: none;
+}
+.chapter-link {
+  display: flex; flex-direction: column; align-items: center; gap: clamp(16px, 2vw, 24px);
+  height: 100%; color: var(--text); text-align: center; text-decoration: none; border-radius: 20px;
+}
+.chapter-link .mini-phone { width: min(94%, clamp(160px, 19vw, 228px)); transition: transform .3s var(--ease-out); }
+.chapter-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 9px; }
+.chapter-caption strong { font-size: clamp(19px, 1.8vw, 24px); line-height: 1.2; }
+.chapter-caption small { flex-basis: 100%; color: var(--quiet); font-size: 15px; line-height: 1.45; text-wrap: balance; }
+.chapter-arrow { display: grid; place-items: center; height: 25px; width: 25px; border-radius: 50%; background: var(--tile-raised); color: var(--accent-light); font-size: 17px; line-height: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .chapter-link:hover .mini-phone { transform: translateY(-5px); }
+  .chapter-link:hover .chapter-arrow { color: var(--on-accent); background: var(--accent-light); }
+}
+@media (max-width: 680px) {
+  .home > .tour { --section-space: 64px; }
+  .feature-chapters {
+    --chapter-width: min(65vw, 265px);
+    display: flex; gap: 16px; overflow-x: auto; margin-inline: -20px;
+    padding: 4px calc((100vw - var(--chapter-width)) / 2) 12px;
+    scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+  }
+  .feature-chapters::-webkit-scrollbar { display: none; }
+  .feature-chapters > li { flex: 0 0 var(--chapter-width); scroll-snap-align: center; }
+  .chapter-link .mini-phone { width: min(100%, 27svh, 235px); }
+}
+
+/* The same phone plays every chapter. The feature picker includes all twelve demos. */
+.feature-demo {
+  position: fixed; inset: 0; width: min(860px, calc(100% - 48px)); max-width: none;
+  max-height: calc(100dvh - 40px); margin: auto; padding: 0; color: var(--text);
+  background: var(--panel); border: 1px solid var(--hairline-strong); border-radius: var(--panel-radius);
+  overflow: auto; overscroll-behavior: contain; color-scheme: dark;
+}
+.feature-demo::backdrop { background: rgba(6, 6, 8, .88); }
+html:has(.feature-demo[open]) { overflow: hidden; }
+.feature-demo-layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+  gap: clamp(20px, 4vw, 48px); padding: clamp(34px, 5vw, 58px);
+}
+.feature-demo-copy { min-width: 0; }
+.feature-picker {
+  max-width: 100%; min-height: 44px; padding: 7px 34px 7px 14px; border: 1px solid var(--hairline-strong);
+  border-radius: 999px; background-color: var(--tile); color: var(--text); font: inherit; font-size: 14px;
+  font-weight: 500; cursor: pointer; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23ff8a3d' stroke-width='1.8'/%3E%3C/svg%3E");
+  background-size: 12px 8px; background-repeat: no-repeat; background-position: right 13px center;
+}
+.feature-demo-copy h3 { margin: 18px 0 10px; font-size: clamp(29px, 3.2vw, 44px); line-height: 1.08; letter-spacing: -.025em; text-wrap: balance; }
+.feature-description { margin: 0; color: var(--quiet); font-size: 17px; line-height: 1.5; }
+.device-tour { height: clamp(280px, 62dvh, 530px); }
+.feature-demo .tour-product { gap: 12px; }
+.feature-demo .flat-phone { max-width: 100%; }
+.js .device-tour:not(.is-3d) .flat-phone { opacity: 1; }
+@media (max-width: 680px) {
+  .feature-demo {
+    width: 100%; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0;
+    background: linear-gradient(180deg, var(--edge-top), var(--edge-bottom) 68%);
+  }
+  .feature-demo-layout { grid-template-columns: 1fr; align-content: start; gap: 14px; max-width: 450px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top, 0px)) 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .feature-picker { max-width: calc(100% - 58px); }
+  .feature-demo-copy h3 { margin: 14px 0 6px; font-size: clamp(23px, 6vw, 30px); text-wrap: pretty; }
+  .feature-description { font-size: 15px; line-height: 1.4; }
+  .feature-demo .lightbox-close { top: calc(12px + env(safe-area-inset-top, 0px)); right: 15px; width: 44px; height: 44px; }
+  .device-tour { height: clamp(240px, calc(100dvh - 265px), 545px); }
+}
+
+/* iPhone Duo posture controls */
 .explorer { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr); align-items: center; gap: clamp(24px, 4vw, 56px); }
 .explorer-panel { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-/* The tabs, drawn like the app's own tab bar: a dark bar with the chosen tab lit and a white line above it. */
-.explorer-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 5px; border-radius: 18px; background: #141417; border: 1px solid var(--hairline); }
-.explorer-tab {
-  position: relative; padding: 11px 12px; border: 0; border-radius: 13px; background: transparent; color: var(--muted);
-  font-size: 15px; font-weight: 500; cursor: pointer; transition: color 0.2s, background-color 0.2s;
-}
-.explorer-tab:hover { color: var(--quiet); }
-.explorer-tab[aria-selected="true"] { color: var(--text); background: var(--tile-raised); }
-.explorer-tab[aria-selected="true"]::before { content: ''; position: absolute; left: 30%; right: 30%; top: 4px; height: 2px; border-radius: 1px; background: var(--text); }
 .explorer-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hairline); }
 .explorer-row { border-bottom: 1px solid var(--hairline); }
-.explorer-row[hidden] { display: none; }
 .row-head {
   display: flex; align-items: baseline; gap: 16px; width: 100%; padding: 18px 4px; border: 0; background: none; text-align: left; cursor: pointer;
   color: var(--quiet); transition: color 0.2s;
@@ -429,16 +491,6 @@ button { color: inherit; }
 @keyframes row-in { from { opacity: 0; transform: translateY(-6px); } }
 .row-body p { margin: 0; color: var(--quiet); font-size: 17px; line-height: 1.55; }
 .row-body strong { color: var(--text); font-weight: 700; }
-/* The progress line: it fills while the stop plays, then the explorer moves on. */
-.row-progress { display: block; height: 2px; margin-top: 16px; border-radius: 1px; background: var(--hairline); overflow: hidden; }
-.row-progress i { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
-.explorer-row.is-playing .row-progress i { animation: row-progress var(--stop-ms, 6s) linear both; }
-@keyframes row-progress { to { transform: scaleX(1); } }
-.explorer-duo .row-progress { display: none; }
-.home > .tour { padding-top: var(--section-space); scroll-margin-top: calc(8px - var(--section-space)); }
-.tour .section-head { margin-bottom: clamp(28px, 3vw, 42px); }
-.device-tour { height: clamp(400px, calc(100svh - 340px), 680px); }
-
 /* The iPhone Duo's slider, in the open row. Its thumb is an orange pill with the open-and-close chevrons. */
 .fold { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; color: var(--muted); font-size: 14px; }
 .fold[hidden] { display: none; }
@@ -465,14 +517,9 @@ button { color: inherit; }
 .explorer-duo .row-head { min-height: 54px; }
 .explorer-duo .fold { margin-top: 12px; gap: 3px; }
 
-/* On a phone an explorer stands up: the tabs, the device, then the rows, tight enough that the tabs, the device and
-   the open row fit on one screen, so the screen that changes stays in sight. */
 @media (max-width: 860px) {
   .explorer { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .explorer-panel { display: contents; }
-  .explorer-tabs { order: -1; }
-  .home > .tour { --section-space: 56px; }
-  .device-tour { height: clamp(390px, 56svh, 550px); }
   #duo { padding: 56px 16px 0; }
   .duo-section .section-head h2 { font-size: 34px; }
   .duo-section .subline { max-width: 340px; margin-top: 14px; }
@@ -484,7 +531,6 @@ button { color: inherit; }
   .row-title { font-size: 17px; }
   .row-body { padding: 0 2px 14px 42px; }
   .row-body p { font-size: 15px; }
-  .row-progress { margin-top: 12px; }
 }
 
 /* A stationary three-quarter Ultra. The watchOS screen and hardware share one coordinate system. */
