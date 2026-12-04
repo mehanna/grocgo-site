@@ -499,6 +499,8 @@ function setupFeaturePhone(devicesReady) {
     photo.alt = link.dataset.alt;
     caption.querySelector('h3').textContent = link.dataset.title;
     caption.querySelector('p').textContent = link.dataset.description;
+    const sharing = caption.querySelector('.highlight-sharing');
+    if (sharing) sharing.hidden = link.dataset.shot !== 'social';
     section.querySelector('.full-photo' + selector).href = link.href;
     for (const shot of link.parentElement.querySelectorAll('a')) {
       if (shot === link) shot.setAttribute('aria-current', 'true');
@@ -521,7 +523,7 @@ function setupFeaturePhone(devicesReady) {
     event.preventDefault();
     show(link);
   });
-  const oldShot = { store: 'store', arrival: 'store', tuner: 'store', budget: 'planner', nutrition: 'nutrition', cost: 'nutrition', cooking: 'timer' };
+  const oldShot = { store: 'store', arrival: 'store', tuner: 'store', budget: 'planner', share: 'social', link: 'social', nutrition: 'nutrition', cost: 'nutrition', cooking: 'timer' };
   openChapter(query.get('screen') ?? oldShot[feature]);
   onFirstView(section, async () => {
     visible = true;
