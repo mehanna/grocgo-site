@@ -409,28 +409,37 @@ button { color: inherit; }
 .highlight-copy .highlight-view { grid-area: 1 / 1; visibility: hidden; }
 .highlight-copy h3 { margin: 0 0 6px; color: var(--text); font-size: clamp(23px, 2.4vw, 31px); line-height: 1.2; letter-spacing: -.025em; }
 .highlight-copy p { margin: 0; color: #c6c2bc; font-size: 17px; line-height: 1.48; }
+.highlight-galleries { margin-top: 16px; }
+.highlight-galleries .highlight-view, .highlight-actions .highlight-view { display: none; }
+.highlight-shots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.highlight-shots a, .full-photo { color: var(--quiet); font-size: 14px; text-decoration: none; }
+.highlight-shots a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 6px; }
+.highlight-shots a[aria-current], .highlight-shots a:hover, .full-photo:hover { color: var(--text); text-decoration: underline; }
+.highlight-shots a[aria-current] { text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
 .highlight-download { margin-top: 24px; }
 .highlight-product { min-width: 0; display: grid; justify-items: center; container-type: inline-size; }
 .device-feature canvas { cursor: grab; transition-duration: .15s; }
 .device-feature .flat-phone { height: 94%; max-height: 158cqw; box-sizing: content-box; aspect-ratio: 1320 / 2868; padding: 4px; }
 .device-feature .flat-phone img { display: none; object-fit: contain; }
 .js .device-feature:not(.is-3d) .flat-phone { opacity: 1; }
-#features:has(#view-store:checked) [data-highlight="store"],
-#features:has(#view-budget:checked) [data-highlight="budget"],
-#features:has(#view-nutrition:checked) [data-highlight="nutrition"] { display: block; visibility: visible; }
-.highlight-product .turn-iphone { margin-top: 4px; }
-.device-feature.is-3d + .turn-iphone:not([hidden]) { display: inline-flex; }
+#features:has(#view-list:checked) [data-highlight="list"],
+#features:has(#view-ai-chef:checked) [data-highlight="ai-chef"],
+#features:has(#view-recipes:checked) [data-highlight="recipes"] { display: block; visibility: visible; }
+.highlight-actions { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 4px; }
+.highlight-actions .full-photo { padding: 12px 2px; }
+.device-feature.is-3d + .highlight-actions .turn-iphone:not([hidden]) { display: inline-flex; }
 @media (max-width: 760px) {
   .home > .tour { padding-inline: 16px; }
   .highlight-layout { display: flex; flex-direction: column; gap: 0; text-align: center; }
   .highlight-info { display: contents; }
   .highlight-heading { order: 0; }
   .highlight-heading h2 { font-size: clamp(32px, 8vw, 43px); }
-  .highlight-picker { order: 1; margin: 18px 0 6px; }
-  .highlight-product { order: 2; width: min(100%, 440px); }
-  .highlight-copy { order: 3; margin-top: 20px; max-width: 36ch; }
+  .highlight-picker { order: 1; margin: 18px 0 0; }
+  .highlight-galleries { order: 2; margin: 3px 0 0; }
+  .highlight-product { order: 3; width: min(100%, 440px); }
+  .highlight-copy { order: 4; margin-top: 20px; max-width: 36ch; }
   .highlight-copy p { font-size: 16px; }
-  .highlight-download { order: 4; margin-top: 18px; }
+  .highlight-download { order: 5; margin-top: 18px; }
 }
 
 /* iPhone Duo posture controls */

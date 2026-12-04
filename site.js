@@ -476,32 +476,61 @@ function setupFeaturePhone(devicesReady) {
   const container = section.querySelector('.device-feature');
   const picker = section.querySelector('.highlight-picker');
   const inputs = [...picker.querySelectorAll('input')];
-  // Old links into the feature dialog still land on the corresponding full iPhone.
-  const feature = new URLSearchParams(location.search).get('feature');
-  const tab = { store: 'store', nutrition: 'nutrition', overview: 'store', list: 'store', arrival: 'store', tuner: 'store', budget: 'budget',
-    'cook-your-way': 'budget', share: 'budget', link: 'budget', recipes: 'nutrition', cost: 'nutrition',
-    cooking: 'nutrition', 'to-list': 'nutrition' }[feature];
-  const initial = inputs.find(input => input.value === tab);
+  const query = new URLSearchParams(location.search);
+  const feature = query.get('feature');
+  // Older links used the tool or its result as the name of a tab.
+  const aliases = { overview: 'list', store: 'list', arrival: 'list', tuner: 'list', 'to-list': 'list',
+    budget: 'ai-chef', 'cook-your-way': 'ai-chef', share: 'ai-chef', link: 'ai-chef',
+    cooking: 'recipes', cost: 'recipes', nutrition: 'recipes' };
+  const initial = inputs.find(input => input.value === (aliases[feature] ?? feature));
   if (initial) {
     initial.checked = true;
     if (!location.hash) section.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
-  let stage, faceForward;
-  function update() {
+  const galleries = section.querySelector('.highlight-galleries');
+  let stage, faceForward, visible = false;
+  function show(link) {
+    const chapter = link.closest('[data-highlight]').dataset.highlight;
+    const selector = `[data-highlight="${chapter}"]`;
+    const photo = container.querySelector('img' + selector);
+    const caption = section.querySelector('.highlight-copy ' + selector);
+    if (photo.src !== link.href) photo.src = link.href;
+    if (visible) photo.loading = 'eager';
+    photo.alt = link.dataset.alt;
+    caption.querySelector('h3').textContent = link.dataset.title;
+    caption.querySelector('p').textContent = link.dataset.description;
+    section.querySelector('.full-photo' + selector).href = link.href;
+    for (const shot of link.parentElement.querySelectorAll('a')) {
+      if (shot === link) shot.setAttribute('aria-current', 'true');
+      else shot.removeAttribute('aria-current');
+    }
     faceForward?.();
-    const screen = 'feature-' + inputs.find(input => input.checked).value;
+    const screen = 'feature-' + link.dataset.shot;
     container.dataset.screen = screen;
     stage?.screen.show(screen, 'dissolve');
   }
-  picker.addEventListener('change', update);
-  update();
+  function openChapter(shot) {
+    const chapter = inputs.find(input => input.checked).value;
+    const links = [...galleries.querySelectorAll(`[data-highlight="${chapter}"] a`)];
+    show(links.find(link => link.dataset.shot === shot) ?? links[0]);
+  }
+  picker.addEventListener('change', () => openChapter());
+  galleries.addEventListener('click', event => {
+    const link = event.target.closest('a[data-shot]');
+    if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    show(link);
+  });
+  const oldShot = { store: 'store', arrival: 'store', tuner: 'store', budget: 'planner', nutrition: 'nutrition', cost: 'nutrition', cooking: 'timer' };
+  openChapter(query.get('screen') ?? oldShot[feature]);
   onFirstView(section, async () => {
+    visible = true;
     const firstImage = container.querySelector('img[data-highlight="' + inputs.find(input => input.checked).value + '"]');
     firstImage.loading = 'eager';
     stage = mountPhone(container, await devicesReady, { margin: 1.012, highResolution: true });
     if (!stage) return;
     faceForward = setupPhoneRotation(container, stage);
-    update();
+    stage.screen.show(container.dataset.screen, 'dissolve');
   }, .01, '160px 0px');
 }
 
@@ -1172,7 +1201,7 @@ function setupShareButton() {
 
 async function loadDevices() {
   try {
-    const devices = await import('./devices.js?v=f7a154168568');
+    const devices = await import('./devices.js?v=479d727e65c1');
     return devices.canDraw3D() ? devices : null;
   } catch (error) {
     console.warn('[GrocGo site] the 3D devices could not load; showing flat screens', error);

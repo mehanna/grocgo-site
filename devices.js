@@ -213,6 +213,7 @@ class TextureLibrary {
       }) : loadScreenImage(name);
       this.textures.set(name, source.then((image) => {
         const texture = new Texture(image);
+        texture.name = name;
         if (bitmap) texture.flipY = false;
         texture.colorSpace = SRGBColorSpace;
         texture.anisotropy = this.anisotropy;
@@ -221,6 +222,20 @@ class TextureLibrary {
       }));
     }
     return this.textures.get(name);
+  }
+
+  // The native photos are nearly four megapixels each. After a switch, keep just the current
+  // photo and one recent one. The browser can reuse its HTTP cache when an older photo is opened.
+  trimNativeScreens(current) {
+    for (const [name, request] of this.textures) {
+      if (this.textures.size <= 2) break;
+      if (name === current.name) continue;
+      this.textures.delete(name);
+      request.then(texture => {
+        texture.dispose();
+        texture.image.close?.();
+      }, () => {});
+    }
   }
 }
 
@@ -376,8 +391,10 @@ class Screen {
   show(name, change = 'dim') {
     if (this.wanted === name) return;
     this.wanted = name;
-    this.library.load(name).then((texture) => {
-      if (this.wanted !== name) return;
+    const request = this.library.load(name);
+    this.request = request;
+    request.then((texture) => {
+      if (this.request !== request || this.wanted !== name) return;
       this.pending = texture;
       this.pendingChange = change;
       wake();
@@ -418,6 +435,10 @@ class Screen {
       this.brightness = SCREEN_LIGHT_SECONDS > 0 ? Math.min(1, this.brightness + seconds / SCREEN_LIGHT_SECONDS) : 1;
     }
     uniforms.brightness.value = this.brightness;
+    if (this.library.nativeScreens && this.library.textures.size > 2 && !this.change && this.shown?.name === this.wanted) {
+      uniforms.next.value = this.shown;
+      this.library.trimNativeScreens(this.shown);
+    }
   }
 }
 
