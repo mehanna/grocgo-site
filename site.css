@@ -446,16 +446,17 @@ button { color: inherit; }
 @media (max-width: 760px) {
   .home > .tour { padding-inline: 16px; }
   .highlight-layout { display: flex; flex-direction: column; gap: 0; text-align: center; }
-  .highlight-info { display: contents; }
+  .highlight-info, .highlight-product { display: contents; }
   .highlight-heading { order: 0; }
   .highlight-heading h2 { font-size: clamp(32px, 8vw, 43px); }
   .highlight-picker { order: 1; margin: 18px 0 0; }
-  .highlight-galleries { order: 2; width: 100%; margin: 3px 0 0; }
+  .device-feature { order: 2; width: min(100%, 440px); margin-top: 12px; container-type: inline-size; }
+  .highlight-galleries { order: 3; width: 100%; margin: 6px 0 0; }
   .highlight-shots a { justify-content: center; }
-  .highlight-product { order: 3; width: min(100%, 440px); }
-  .highlight-copy { order: 4; margin-top: 20px; max-width: 36ch; }
+  .highlight-actions { order: 4; }
+  .highlight-copy { order: 5; margin-top: 20px; max-width: 36ch; }
   .highlight-copy p { font-size: 16px; }
-  .highlight-download { order: 5; margin-top: 18px; }
+  .highlight-download { order: 6; margin-top: 18px; }
 }
 
 /* iPhone Duo posture controls */
