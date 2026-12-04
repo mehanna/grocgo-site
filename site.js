@@ -1,5 +1,5 @@
 // The home page's behaviour (see build-site.ts for its parts): sections rising into view, the navigation bar, the
-// opening's iPhone, the feature tour, the film and the tours, the iPhone Duo, the watch, the gallery wall with its lightbox, and sharing.
+// opening's iPhone, the film and the tours, the iPhone Duo, the watch, the gallery wall with its lightbox, and sharing.
 // The 3D devices come from devices.js; where WebGL is missing (or devices.js cannot load) the same parts drive the
 // flat screens the page already shows, so every feature stays visible.
 import { assetUrl } from './assets.js?v=8c9e913a9eba';
@@ -94,10 +94,27 @@ function watchDrawing(container, canvas) {
   });
 }
 
+function mountPhone(container, devices, options) {
+  if (devices) {
+    try {
+      const canvas = container.querySelector('canvas');
+      const stage = new devices.PhoneStage(canvas, options);
+      stage.screen.onFirstPicture = () => container.classList.add('is-3d');
+      watchDrawing(container, canvas);
+      return stage;
+    } catch (error) {
+      console.warn('[GrocGo site] the 3D phone could not start; showing the flat screen', error);
+    }
+  }
+  useFlatScreen(container);
+  return null;
+}
+
 function phoneDisplay(container, devices, options) {
   const flat = container.querySelector('.flat-phone img');
   const showFlat = (name) => { flat.src = assetUrl(`screens/${name}.webp`); };
-  let stage, surface;
+  const stage = mountPhone(container, devices, options);
+  let surface;
   function setLiveSurface(source) {
     if (surface === source) return;
     surface?.remove();
@@ -110,32 +127,20 @@ function phoneDisplay(container, devices, options) {
     }
     stage?.setLiveSurface(source);
   }
-  if (devices) {
-    try {
-      const canvas = container.querySelector('canvas');
-      stage = new devices.PhoneStage(canvas, options);
-      stage.screen.onFirstPicture = () => {
-        container.classList.add('is-3d');
-      };
-      watchDrawing(container, canvas);
-      let current;
-      canvas.addEventListener('webglcontextlost', () => { if (current) showFlat(current); });
-      return {
-        stage, setLiveSurface,
-        show(name, change) {
-          current = name;
-          stage.screen.show(name, change);
-          if (container.classList.contains('is-flat')) showFlat(name);
-        },
-        preload: (names) => stage.preload(names),
-        setPose: (pose, options) => stage.setPose(pose, options),
-      };
-    } catch (error) {
-      console.warn('[GrocGo site] the 3D phone could not start; showing the flat screen', error);
-    }
+  if (stage) {
+    let current;
+    stage.canvas.addEventListener('webglcontextlost', () => { if (current) showFlat(current); });
+    return {
+      stage, setLiveSurface,
+      show(name, change) {
+        current = name;
+        stage.screen.show(name, change);
+        if (container.classList.contains('is-flat')) showFlat(name);
+      },
+      preload: (names) => stage.preload(names),
+    };
   }
-  useFlatScreen(container);
-  return { stage: null, setLiveSurface, show: showFlat, preload: () => {}, setPose: () => {} };
+  return { stage: null, setLiveSurface, show: showFlat, preload: () => {} };
 }
 
 function duoDisplay(container, devices, { margin, onFirstPicture } = {}) {
@@ -324,15 +329,15 @@ function simmerTimer(display, button, onManual) {
   };
 }
 
-/** Play the same sample trip on either phone. A tap gives the visitor control for the rest of this visit. */
-function playShoppingDemo(container, display, steps, { onEnd, initiallyManual = false, startIndex = 0 } = {}) {
+/** Play the opening phone’s sample trip. A tap gives the visitor control for the rest of this visit. */
+function playShoppingDemo(container, display, steps) {
   const button = container.parentElement.querySelector('.demo-next');
   const clockButton = container.parentElement.querySelector('.demo-clock');
   const label = button.firstElementChild;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let index = startIndex;
+  let index = 0;
   let visible = false;
-  let manual = initiallyManual;
+  let manual = false;
   let timer, media, pointer;
   function hold() {
     manual = true;
@@ -351,7 +356,6 @@ function playShoppingDemo(container, display, steps, { onEnd, initiallyManual = 
     display.preload([next.screen]);
   }
   function advance() {
-    if (index === steps.length - 1 && onEnd?.(manual)) return;
     index = (index + 1) % steps.length;
     show();
     schedule();
@@ -416,15 +420,18 @@ function setupHero(devices) {
   if (!container) return;
   const display = phoneDisplay(container, devices, { margin: 1.012 });
   playShoppingDemo(container, display, readJson('shopping-demo'));
-  if (!display.stage) return;
+  if (display.stage) setupPhoneRotation(container, display.stage);
+}
+
+function setupPhoneRotation(container, stage) {
   const button = container.parentElement.querySelector('.turn-iphone');
   const label = button.querySelector('.turn-label');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let turn = 0;
   let animation = 0;
   let back = false;
-  const draw = () => display.setPose({ yaw: turn }, { instantly: true });
-  display.stage.idle = false;
+  const draw = () => stage.setPose({ yaw: turn }, { instantly: true });
+  stage.idle = false;
   function updateLabel() {
     label.textContent = reduced.matches ? (back ? 'Show front' : 'Show back') : 'Rotate iPhone';
   }
@@ -449,110 +456,53 @@ function setupHero(devices) {
     }
     animation = requestAnimationFrame(rotate);
   });
-  reduced.addEventListener('change', () => {
+  function faceForward() {
     cancelAnimationFrame(animation);
     animation = 0;
     back = false;
     turn = 0;
     updateLabel();
     draw();
-  });
+  }
+  reduced.addEventListener('change', faceForward);
   button.hidden = false;
   updateLabel();
-  display.stage.followPointer(container, { drag: true });
+  stage.followPointer(container, { drag: true });
+  return faceForward;
 }
 
-/** The three chapter posters share one interactive phone, created the first time a demo opens. */
-function setupTour(devicesReady) {
+function setupFeaturePhone(devicesReady) {
   const section = document.querySelector('#features');
-  if (!section) return;
-  const dialog = section.querySelector('.feature-demo');
-  const container = dialog.querySelector('.device-tour');
-  const picker = dialog.querySelector('.feature-picker');
-  const title = dialog.querySelector('#feature-title');
-  const description = dialog.querySelector('.feature-description');
-  const stops = readJson('tour-stops');
-  const narrow = matchMedia('(max-width: 860px)');
-  let display, stopPlayback;
-  let opener;
-  let visit = 0;
-
-  async function open(index, screen, manual) {
-    const stop = stops[index];
-    if (!stop) return;
-    const current = ++visit;
-    stopPlayback?.();
-    stopPlayback = null;
-    picker.value = stop.id;
-    title.textContent = stop.title;
-    description.textContent = stop.text;
-    const steps = stop.demo ?? stop.screens.map((name, i) => ({
-      screen: name, action: i === stop.screens.length - 1 ? 'Next feature' : 'Next screen',
-    }));
-    const startIndex = Math.max(0, steps.findIndex(step => step.screen === screen));
-    const first = steps[startIndex].screen;
-    const flat = container.querySelector('.flat-phone img');
-    flat.src = assetUrl(`screens/${first}.webp`);
-    flat.alt = stop.title;
-    if (!dialog.open) dialog.showModal();
-
-    const devices = await devicesReady;
-    if (current !== visit || !dialog.open) return;
-    if (!display) {
-      display = phoneDisplay(container, devices, { margin: 1.04 });
-      display.stage?.followPointer(container, { drag: true });
-    }
-    display.setPose(narrow.matches ? { ...stop.pose, yaw: stop.pose.yaw * 0.5 } : stop.pose);
-    // A visitor who picks a feature can watch its screens loop until they choose another one.
-    if (manual && !stop.demo && !REDUCED_MOTION) {
-      const screens = [...stop.screens.slice(startIndex), ...stop.screens.slice(0, startIndex)];
-      display.preload(screens);
-      stopPlayback = cycleScreens(screens, name => {
-        container.dataset.screen = name;
-        display.show(name);
-      }, container);
-      return;
-    }
-    stopPlayback = playShoppingDemo(container, display, steps, {
-      startIndex, initiallyManual: manual,
-      onEnd(isManual) {
-        if (isManual && (stop.id === 'cost' || stop.id === 'cooking')) return false;
-        const nextIndex = isManual && stop.id === 'recipes' ? 0 : (index + 1) % stops.length;
-        open(nextIndex, null, isManual);
-        return true;
-      },
-    });
+  const container = section.querySelector('.device-feature');
+  const picker = section.querySelector('.highlight-picker');
+  const inputs = [...picker.querySelectorAll('input')];
+  // Old links into the feature dialog still land on the corresponding full iPhone.
+  const feature = new URLSearchParams(location.search).get('feature');
+  const tab = { store: 'store', nutrition: 'nutrition', overview: 'store', list: 'store', arrival: 'store', tuner: 'store', budget: 'budget',
+    'cook-your-way': 'budget', share: 'budget', link: 'budget', recipes: 'nutrition', cost: 'nutrition',
+    cooking: 'nutrition', 'to-list': 'nutrition' }[feature];
+  const initial = inputs.find(input => input.value === tab);
+  if (initial) {
+    initial.checked = true;
+    if (!location.hash) section.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
-
-  section.querySelectorAll('[data-tour-start]').forEach(link => {
-    link.addEventListener('click', event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      opener = link;
-      open(stops.findIndex(stop => stop.id === link.dataset.tourStart), null, false);
-    });
-  });
-  picker.addEventListener('change', () => open(stops.findIndex(stop => stop.id === picker.value), null, true));
-  dialog.querySelector('.lightbox-close').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', event => {
-    if (event.target !== dialog) return;
-    const rect = dialog.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-  });
-  dialog.addEventListener('close', () => {
-    if (dialog.open) return;
-    visit++;
-    stopPlayback?.();
-    stopPlayback = null;
-    opener?.focus({ preventScroll: true });
-  });
-  const query = new URLSearchParams(location.search);
-  const requested = stops.findIndex(stop => stop.id === query.get('feature'));
-  if (requested >= 0 && (!location.hash || location.hash === '#features')) {
-    const chapter = picker.querySelector(`option[value="${stops[requested].id}"]`).parentElement;
-    opener = section.querySelector(`[data-tour-start="${chapter.firstElementChild.value}"]`);
-    open(requested, query.get('screen'), true);
+  let stage, faceForward;
+  function update() {
+    faceForward?.();
+    const screen = 'feature-' + inputs.find(input => input.checked).value;
+    container.dataset.screen = screen;
+    stage?.screen.show(screen, 'dissolve');
   }
+  picker.addEventListener('change', update);
+  update();
+  onFirstView(section, async () => {
+    const firstImage = container.querySelector('img[data-highlight="' + inputs.find(input => input.checked).value + '"]');
+    firstImage.loading = 'eager';
+    stage = mountPhone(container, await devicesReady, { margin: 1.012, highResolution: true });
+    if (!stage) return;
+    faceForward = setupPhoneRotation(container, stage);
+    update();
+  }, .01, '160px 0px');
 }
 
 /** Picking a Duo row changes its posture and moves the hinge slider into the selected row. */
@@ -1222,7 +1172,7 @@ function setupShareButton() {
 
 async function loadDevices() {
   try {
-    const devices = await import('./devices.js?v=655b9cc0455e');
+    const devices = await import('./devices.js?v=f7a154168568');
     return devices.canDraw3D() ? devices : null;
   } catch (error) {
     console.warn('[GrocGo site] the 3D devices could not load; showing flat screens', error);
@@ -1239,7 +1189,7 @@ setupFilms();
 setupGallery();
 setupShareButton();
 const devicesReady = loadDevices();
-setupTour(devicesReady);
+setupFeaturePhone(devicesReady);
 const devices = await devicesReady;
 setupHero(devices);
 // Prepare the foldable phone one viewport before it enters.

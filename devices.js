@@ -196,15 +196,24 @@ function loadScreenImage(name) {
 
 /** The screen pictures as textures of one device's WebGL context (textures cannot be shared between contexts). */
 class TextureLibrary {
-  constructor(renderer) {
+  constructor(renderer, nativeScreens) {
     this.anisotropy = renderer.capabilities.getMaxAnisotropy();
     this.textures = new Map();
+    this.nativeScreens = nativeScreens;
   }
 
   load(name) {
     if (!this.textures.has(name)) {
-      this.textures.set(name, loadScreenImage(name).then((image) => {
+      // Safari can reuse a display-sized HTML image when uploading a texture. Decode the original
+      // file independently for the feature phone so every screen pixel maps across the full glass.
+      const bitmap = this.nativeScreens && typeof createImageBitmap === 'function';
+      const source = bitmap ? fetch(assetUrl(`${SCREEN_FOLDER}${name}.webp`)).then(async response => {
+        if (!response.ok) throw new Error(`Screen ${name} returned ${response.status}`);
+        return createImageBitmap(await response.blob(), { imageOrientation: 'flipY' });
+      }) : loadScreenImage(name);
+      this.textures.set(name, source.then((image) => {
         const texture = new Texture(image);
+        if (bitmap) texture.flipY = false;
         texture.colorSpace = SRGBColorSpace;
         texture.anisotropy = this.anisotropy;
         texture.needsUpdate = true;
@@ -371,6 +380,7 @@ class Screen {
       if (this.wanted !== name) return;
       this.pending = texture;
       this.pendingChange = change;
+      wake();
     }).catch((error) => console.warn('[GrocGo site] screen picture', error));
   }
 
@@ -656,7 +666,7 @@ function loop(now) {
   lastFrame = now;
   let running = false;
   for (const stage of stages) {
-    if (!stage.visible) continue;
+    if (!stage.visible || !stage.needsFrame()) continue;
     running = true;
     stage.frame(seconds, now / 1000);
   }
@@ -676,8 +686,10 @@ document.addEventListener('visibilitychange', () => {
 
 /** What every device's canvas shares: renderer, scene, camera, lights, size, visibility, pointer tilt and drag. */
 class Stage {
-  constructor(canvas, finish) {
+  constructor(canvas, finish, highResolution = false) {
     this.canvas = canvas;
+    this.highResolution = highResolution;
+    this.dirty = true;
     // A phone's screen is sharp enough that smoothing the edges costs more than it shows; it keeps scrolling smooth.
     this.renderer = new WebGLRenderer({ canvas, antialias: !TOUCH_SCREEN, alpha: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = ACESFilmicToneMapping;
@@ -685,7 +697,7 @@ class Stage {
     this.scene = new Scene();
     this.camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.1, 40);
     this.materials = createMaterials(finish);
-    this.library = new TextureLibrary(this.renderer);
+    this.library = new TextureLibrary(this.renderer, highResolution);
     lightScene(this.scene, this.renderer);
     this.visible = false;
     this.aspect = 1;
@@ -699,6 +711,7 @@ class Stage {
       this.visible = entry.isIntersecting;
       if (this.visible) wake();
     }, { rootMargin: '120px' }).observe(canvas);
+    canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     stages.add(this);
     this.resize();
   }
@@ -707,11 +720,24 @@ class Stage {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (!width || !height) return;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, Math.sqrt(MAX_DRAWING_PIXELS / (width * height)));
+    // The feature phone carries 3x screen captures and redraws only on interaction.
+    const density = this.highResolution ? 3 : MAX_PIXEL_RATIO;
+    const pixelBudget = this.highResolution ? 3_000_000 : MAX_DRAWING_PIXELS;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, density, Math.sqrt(pixelBudget / (width * height)));
     this.renderer.setDrawingBufferSize(width, height, pixelRatio);
     this.aspect = width / height;
     this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
+    this.invalidate();
+  }
+
+  invalidate() {
+    this.dirty = true;
+    wake();
+  }
+
+  needsFrame() {
+    return true;
   }
 
   /** Lets the pointer tilt the device as it moves over `area`, and dragging across the canvas turn it. */
@@ -722,8 +748,13 @@ class Stage {
         const box = area.getBoundingClientRect();
         this.tiltYaw.target = ((event.clientX - box.left) / box.width - 0.5) * 0.3;
         this.tiltPitch.target = ((event.clientY - box.top) / box.height - 0.5) * 0.16;
+        this.invalidate();
       });
-      area.addEventListener('pointerleave', () => { this.tiltYaw.target = 0; this.tiltPitch.target = 0; });
+      area.addEventListener('pointerleave', () => {
+        this.tiltYaw.target = 0;
+        this.tiltPitch.target = 0;
+        this.invalidate();
+      });
     }
     if (!drag) return;
     let start = null;
@@ -737,12 +768,14 @@ class Stage {
       if (!start) return;
       this.dragYaw.target = start.yaw + (event.clientX - start.x) * 0.01;
       this.dragYaw.value = this.dragYaw.target;
+      this.invalidate();
     });
     const release = () => {
       if (!start) return;
       start = null;
       this.dragYaw.target = 0;
       this.canvas.classList.remove('is-dragging');
+      this.invalidate();
     };
     this.canvas.addEventListener('pointerup', release);
     this.canvas.addEventListener('pointercancel', release);
@@ -752,6 +785,7 @@ class Stage {
       this.tiltYaw.snap(0);
       this.tiltPitch.snap(0);
       this.dragYaw.snap(0);
+      this.invalidate();
     });
   }
 
@@ -767,6 +801,7 @@ class Stage {
     this.dragYaw.step(seconds);
     this.update(seconds, time);
     this.renderer.render(this.scene, this.camera);
+    this.dirty = false;
   }
 }
 
@@ -778,8 +813,8 @@ class Stage {
  * phone in the view (a fraction of its height).
  */
 export class PhoneStage extends Stage {
-  constructor(canvas, { margin = 1.14 } = {}) {
-    super(canvas, FINISHES.iphone);
+  constructor(canvas, { margin = 1.14, highResolution = false } = {}) {
+    super(canvas, FINISHES.iphone, highResolution);
     this.margin = margin;
     this.phone = buildIPhone(this.materials, this.library);
     this.scene.add(this.phone.group);
@@ -794,6 +829,14 @@ export class PhoneStage extends Stage {
 
   get screen() {
     return this.phone.screen;
+  }
+
+  needsFrame() {
+    if (!this.highResolution || this.dirty || this.idle) return true;
+    const screen = this.screen;
+    if (screen.change || (screen.pending && screen.pending !== screen.shown) || (screen.hasPicture && screen.brightness < 1)) return true;
+    const moving = axis => Math.abs(axis.value - axis.target) > 0.0002;
+    return moving(this.tiltYaw) || moving(this.tiltPitch) || moving(this.dragYaw) || Object.values(this.pose).some(moving);
   }
 
   /** The nutrition clip or cooking timer occupies the same screen mesh as its still, at every angle. */
@@ -839,7 +882,7 @@ export class PhoneStage extends Stage {
       if (instantly) eased.snap(target);
       else eased.target = target;
     }
-    wake();
+    this.invalidate();
   }
 
   update(seconds, time) {
