@@ -443,7 +443,7 @@ button { color: inherit; }
 .highlight-actions { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 4px; }
 .highlight-actions .full-photo { padding: 12px 2px; }
 .device-feature.is-3d + .highlight-actions .turn-iphone:not([hidden]) { display: inline-flex; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) and (max-height: 500px) {
   .home > .tour { padding-inline: 16px; }
   .highlight-layout { display: flex; flex-direction: column; gap: 0; text-align: center; }
   .highlight-info, .highlight-product { display: contents; }
