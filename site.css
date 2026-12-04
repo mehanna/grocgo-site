@@ -244,6 +244,7 @@ button { color: inherit; }
 .hero h1 .line { display: block; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
 .hero-actions .button { min-height: 48px; padding-inline: 21px; font-size: 16px; }
+.hero-offer { max-width: 44ch; margin: 12px 0 0; color: var(--quiet); font-size: 15px; line-height: 1.45; text-wrap: pretty; }
 .hero-product, .duo-product { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .hero-product { container-type: inline-size; }
 .device-hero, .device-feature { height: clamp(430px, 73svh, 690px); }

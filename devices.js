@@ -741,7 +741,7 @@ class Stage {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (!width || !height) return;
-    // The feature phone carries 3x screen captures and redraws only on interaction.
+    // The feature phone draws its native captures at up to 3x display density.
     const density = this.highResolution ? 3 : MAX_PIXEL_RATIO;
     const pixelBudget = this.highResolution ? 3_000_000 : MAX_DRAWING_PIXELS;
     const pixelRatio = Math.min(window.devicePixelRatio || 1, density, Math.sqrt(pixelBudget / (width * height)));
@@ -854,18 +854,25 @@ export class PhoneStage extends Stage {
 
   needsFrame() {
     if (!this.highResolution || this.dirty || this.idle) return true;
+    const video = this.liveTexture?.isVideoTexture && this.liveTexture.image;
+    if (video && !video.paused && !video.requestVideoFrameCallback) return true;
     const screen = this.screen;
     if (screen.change || (screen.pending && screen.pending !== screen.shown) || (screen.hasPicture && screen.brightness < 1)) return true;
     const moving = axis => Math.abs(axis.value - axis.target) > 0.0002;
     return moving(this.tiltYaw) || moving(this.tiltPitch) || moving(this.dragYaw) || Object.values(this.pose).some(moving);
   }
 
-  /** The nutrition clip or cooking timer occupies the same screen mesh as its still, at every angle. */
+  /** A clip or cooking timer occupies the same screen mesh as its still, at every angle. */
   setLiveSurface(source) {
     const face = this.screen.object.children[0];
     face.material = this.screen.material;
+    if (this.videoFrame != null) {
+      this.liveTexture.image.cancelVideoFrameCallback(this.videoFrame);
+      this.videoFrame = null;
+    }
     this.liveTexture?.dispose();
     this.liveTexture = null;
+    this.invalidate();
     if (!source) return;
     const texture = source instanceof HTMLVideoElement ? new VideoTexture(source) : new CanvasTexture(source);
     texture.colorSpace = SRGBColorSpace;
@@ -876,7 +883,14 @@ export class PhoneStage extends Stage {
     this.liveMaterial.map = texture;
     this.liveMaterial.needsUpdate = true;
     face.material = this.liveMaterial;
-    wake();
+    // Leave the high-resolution stage idle between decoded frames, including the holds on each recipe.
+    if (this.highResolution && texture.isVideoTexture && source.requestVideoFrameCallback) {
+      const redraw = () => {
+        this.invalidate();
+        this.videoFrame = source.requestVideoFrameCallback(redraw);
+      };
+      this.videoFrame = source.requestVideoFrameCallback(redraw);
+    }
   }
 
   refreshLiveSurface() {

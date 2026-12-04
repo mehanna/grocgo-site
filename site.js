@@ -110,23 +110,29 @@ function mountPhone(container, devices, options) {
   return null;
 }
 
+/** Keep a clip or timer on the same glass when the phone rotates or falls back to HTML. */
+function livePhoneSurface(container, stage) {
+  const frame = container.querySelector('.flat-phone');
+  let surface;
+  return function setLiveSurface(source) {
+    if (surface === source) return;
+    surface?.remove();
+    surface = source;
+    frame.classList.toggle('has-live-screen', Boolean(source));
+    if (source) {
+      source.className = 'screen-media';
+      source.setAttribute('aria-hidden', 'true');
+      frame.append(source);
+    }
+    stage?.setLiveSurface(source);
+  };
+}
+
 function phoneDisplay(container, devices, options) {
   const flat = container.querySelector('.flat-phone img');
   const showFlat = (name) => { flat.src = assetUrl(`screens/${name}.webp`); };
   const stage = mountPhone(container, devices, options);
-  let surface;
-  function setLiveSurface(source) {
-    if (surface === source) return;
-    surface?.remove();
-    surface = source;
-    flat.parentElement.classList.toggle('has-live-screen', Boolean(source));
-    if (source) {
-      source.className = 'screen-media';
-      source.setAttribute('aria-hidden', 'true');
-      flat.after(source);
-    }
-    stage?.setLiveSurface(source);
-  }
+  const setLiveSurface = livePhoneSurface(container, stage);
   if (stage) {
     let current;
     stage.canvas.addEventListener('webglcontextlost', () => { if (current) showFlat(current); });
@@ -234,23 +240,24 @@ function setupNavigation() {
   update();
 }
 
-function nutritionClip(display) {
+function phoneClip(setLiveSurface, url, loop = false) {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
+  video.loop = loop;
   video.preload = 'none';
-  video.src = assetUrl('screens/phone-rice-nutrition.mp4');
+  video.src = url;
   let active = true;
   let finished = false;
-  video.onplaying = () => { if (active && !video.paused) display.setLiveSurface(video); };
-  video.onended = video.onerror = () => { finished = true; if (active) display.setLiveSurface(null); };
+  video.onplaying = () => { if (active && !video.paused) setLiveSurface(video); };
+  video.onended = video.onerror = () => { finished = true; if (active) setLiveSurface(null); };
   return {
     sync(visible, reduced) {
       if (!visible || reduced) {
         video.pause();
-        if (reduced) display.setLiveSurface(null);
+        if (reduced) setLiveSurface(null);
       } else if (!finished && video.paused) {
-        video.play().catch(() => {}); // Safari may require a gesture. The complete nutrition card is already visible.
+        video.play().catch(() => {}); // The native still stays visible if the browser declines autoplay.
       }
     },
     stop() {
@@ -258,7 +265,7 @@ function nutritionClip(display) {
       video.pause();
       video.removeAttribute('src');
       video.load();
-      display.setLiveSurface(null);
+      setLiveSurface(null);
     },
   };
 }
@@ -350,7 +357,7 @@ function playShoppingDemo(container, display, steps) {
     display.show(step.screen, 'dissolve');
     container.dataset.screen = step.screen;
     if (step.screen === 'phone-rice-simmer') media = simmerTimer(display, clockButton, hold);
-    if (step.screen === 'phone-rice-nutrition') media = nutritionClip(display);
+    if (step.screen === 'phone-rice-nutrition') media = phoneClip(display.setLiveSurface, assetUrl('screens/phone-rice-nutrition.mp4'));
     label.textContent = step.action;
     const next = steps[(index + 1) % steps.length];
     display.preload([next.screen]);
@@ -488,13 +495,27 @@ function setupFeaturePhone(devicesReady) {
     if (!location.hash) section.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
   const galleries = section.querySelector('.highlight-galleries');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let stage, faceForward, visible = false;
+  let clipLink, clip, setLiveSurface, phoneInView = false;
+  function syncClip() {
+    const onScreen = phoneInView && !document.hidden;
+    if (clipLink && setLiveSurface && onScreen && !motion.matches) {
+      clip ??= phoneClip(setLiveSurface, clipLink.href, clipLink.dataset.clip === 'loop');
+    }
+    clip?.sync(onScreen, motion.matches);
+  }
   function show(link) {
+    clip?.stop();
+    clip = null;
+    clipLink = link.hasAttribute('data-clip') ? link : null;
     const chapter = link.closest('[data-highlight]').dataset.highlight;
     const selector = `[data-highlight="${chapter}"]`;
     const photo = container.querySelector('img' + selector);
     const caption = section.querySelector('.highlight-copy ' + selector);
-    if (photo.src !== link.href) photo.src = link.href;
+    const screen = 'feature-' + link.dataset.shot;
+    const still = clipLink ? new URL(assetUrl(`screens/${screen}.webp`), document.baseURI).href : link.href;
+    if (photo.src !== still) photo.src = still;
     if (visible) photo.loading = 'eager';
     photo.alt = link.dataset.alt;
     caption.querySelector('h3').textContent = link.dataset.title;
@@ -507,9 +528,9 @@ function setupFeaturePhone(devicesReady) {
       else shot.removeAttribute('aria-current');
     }
     faceForward?.();
-    const screen = 'feature-' + link.dataset.shot;
     container.dataset.screen = screen;
     stage?.screen.show(screen, 'dissolve');
+    syncClip();
   }
   function openChapter(shot) {
     const chapter = inputs.find(input => input.checked).value;
@@ -523,6 +544,12 @@ function setupFeaturePhone(devicesReady) {
     event.preventDefault();
     show(link);
   });
+  new IntersectionObserver(([entry]) => {
+    phoneInView = entry.intersectionRatio >= 0.2;
+    syncClip();
+  }, { threshold: 0.2 }).observe(container);
+  document.addEventListener('visibilitychange', syncClip);
+  motion.addEventListener('change', syncClip);
   const oldShot = { store: 'store', arrival: 'store', tuner: 'store', budget: 'planner', share: 'social', link: 'social', nutrition: 'nutrition', cost: 'nutrition', cooking: 'timer' };
   openChapter(query.get('screen') ?? oldShot[feature]);
   onFirstView(section, async () => {
@@ -530,9 +557,12 @@ function setupFeaturePhone(devicesReady) {
     const firstImage = container.querySelector('img[data-highlight="' + inputs.find(input => input.checked).value + '"]');
     firstImage.loading = 'eager';
     stage = mountPhone(container, await devicesReady, { margin: 1.012, highResolution: true });
-    if (!stage) return;
-    faceForward = setupPhoneRotation(container, stage);
-    stage.screen.show(container.dataset.screen, 'dissolve');
+    setLiveSurface = livePhoneSurface(container, stage);
+    if (stage) {
+      faceForward = setupPhoneRotation(container, stage);
+      stage.screen.show(container.dataset.screen, 'dissolve');
+    }
+    syncClip();
   }, .01, '160px 0px');
 }
 
@@ -1203,7 +1233,7 @@ function setupShareButton() {
 
 async function loadDevices() {
   try {
-    const devices = await import('./devices.js?v=479d727e65c1');
+    const devices = await import('./devices.js?v=28c89281ae5a');
     return devices.canDraw3D() ? devices : null;
   } catch (error) {
     console.warn('[GrocGo site] the 3D devices could not load; showing flat screens', error);
