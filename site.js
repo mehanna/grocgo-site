@@ -515,6 +515,7 @@ function setupFeaturePhone(devicesReady) {
   }
   const galleries = section.querySelector('.highlight-galleries');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const mobile = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1000px) and (max-height: 500px)');
   let stage, faceForward, visible = false;
   let clipLink, clip, setLiveSurface, phoneInView = false;
   function syncClip() {
@@ -556,12 +557,31 @@ function setupFeaturePhone(devicesReady) {
     const links = [...galleries.querySelectorAll(`[data-highlight="${chapter}"] a`)];
     show(links.find(link => link.dataset.shot === shot) ?? links[0]);
   }
-  picker.addEventListener('change', () => openChapter());
+  // A choice made from farther down the page brings the whole phone and its controls back into view once.
+  function keepPhoneInView() {
+    const viewport = window.visualViewport;
+    if (!mobile.matches || (viewport && viewport.scale > 1)) return;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const top = viewportTop + parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+      + parseFloat(getComputedStyle(container).scrollMarginTop);
+    const bottom = viewportTop + (viewport?.height ?? innerHeight) - parseFloat(getComputedStyle(galleries).scrollMarginBottom);
+    const phoneBox = container.getBoundingClientRect();
+    const start = Math.min(phoneBox.top, picker.getBoundingClientRect().top);
+    const end = Math.max(phoneBox.bottom, galleries.getBoundingClientRect().bottom);
+    if (end - start <= bottom - top + 1 && (start < top - 2 || end > bottom + 2)) {
+      window.scrollBy({ top: start - top, behavior: motion.matches ? 'instant' : 'smooth' });
+    }
+  }
+  picker.addEventListener('change', () => {
+    openChapter();
+    keepPhoneInView();
+  });
   galleries.addEventListener('click', event => {
     const link = event.target.closest('a[data-shot]');
     if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     show(link);
+    keepPhoneInView();
   });
   new IntersectionObserver(([entry]) => {
     phoneInView = entry.intersectionRatio >= 0.2;
