@@ -183,6 +183,25 @@ button { color: inherit; }
   .site-nav .button { margin-left: auto; }
   .nav-brand .wordmark { width: 104px; }
 }
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) and (max-height: 500px) {
+  .site-nav {
+    transition: transform .32s var(--ease-out), opacity .25s ease, width .22s var(--ease-out), height .22s var(--ease-out);
+  }
+  .nav-scrim { transition: opacity .25s ease, height .22s var(--ease-out); }
+  .nav-brand { min-height: 44px; }
+  .site-nav .button { position: relative; }
+  .site-nav .button::after { content: ''; position: absolute; inset: 50% 0 auto; height: 44px; transform: translateY(-50%); }
+  .nav-compact .nav-scrim { height: calc(60px + env(safe-area-inset-top, 0px)); }
+  .nav-compact .site-nav {
+    width: min(238px, calc(100% - 24px)); height: 44px; gap: 8px; padding: 0 5px 0 11px;
+    transform: translate(-50%, -10px); box-shadow: 0 3px 14px rgba(0, 0, 0, .25);
+  }
+  .nav-compact .site-nav nav { display: none; }
+  .nav-compact .nav-brand { gap: 6px; }
+  .nav-compact .nav-brand .cart { width: 23px; }
+  .nav-compact .nav-brand .wordmark { width: 72px; }
+  .nav-compact .site-nav .button { min-height: 32px; margin-left: auto; padding: 0 12px; font-size: 13px; box-shadow: none; }
+}
 
 /* ---- Sections ---- */
 .home { display: block; }
@@ -449,13 +468,14 @@ button { color: inherit; }
   .highlight-info, .highlight-product { display: contents; }
   .highlight-heading { order: 0; }
   .highlight-heading h2 { font-size: clamp(32px, 8vw, 43px); }
-  .highlight-picker { order: 1; margin: 18px 0 0; }
-  .device-feature { order: 2; width: min(100%, 440px); margin-top: 12px; container-type: inline-size; }
-  .highlight-galleries { order: 3; width: 100%; margin: 6px 0 0; }
-  .highlight-shots a { justify-content: center; }
-  .highlight-actions { order: 4; }
-  .highlight-copy { order: 5; margin-top: 20px; max-width: 36ch; }
+  .device-feature { order: 1; width: min(100%, 440px); margin-top: 16px; container-type: inline-size; }
+  .highlight-picker { order: 2; margin: 12px 0 0; }
+  .highlight-copy { order: 3; margin-top: 16px; max-width: 36ch; }
+  .highlight-copy .highlight-view { display: none; }
   .highlight-copy p { font-size: 16px; }
+  .highlight-galleries { order: 4; width: 100%; margin: 6px 0 0; }
+  .highlight-shots a { justify-content: center; }
+  .highlight-actions { order: 5; }
   .highlight-download { order: 6; margin-top: 18px; }
 }
 

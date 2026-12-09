@@ -233,10 +233,29 @@ function setupReveals() {
   parts.forEach((part) => observer.observe(part));
 }
 
-/** The bar along the top comes down once the opening has mostly played. */
+/** Reveal the bar after the opening. On phones a deliberate downward or upward scroll changes its size. */
 function setupNavigation() {
-  const update = () => document.body.classList.toggle('nav-on', scrollY > innerHeight * 0.7);
+  let compact = false;
+  let turnY = innerHeight * 0.7;
+  function update() {
+    const y = scrollY;
+    const revealAt = innerHeight * 0.7;
+    document.body.classList.toggle('nav-on', y > revealAt);
+    if (y <= revealAt) {
+      compact = false;
+      turnY = revealAt;
+    } else {
+      // Measure from the last low or high point so a small scroll correction keeps the banner steady.
+      turnY = compact ? Math.max(turnY, y) : Math.min(turnY, y);
+      if (Math.abs(y - turnY) >= 64) {
+        compact = !compact;
+        turnY = y;
+      }
+    }
+    document.body.classList.toggle('nav-compact', compact);
+  }
   addEventListener('scroll', update, { passive: true });
+  addEventListener('resize', update);
   update();
 }
 
